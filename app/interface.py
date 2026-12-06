@@ -196,7 +196,7 @@ def _vignette_fichier(chemin):
     v = chemin + ".jpg"
     if not os.path.exists(v):
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.5", "-i", chemin, "-frames:v", "1",
-                        "-vf", "scale=360:-2", v])
+                        "-vf", f"{M.filtre_couleur(chemin)},scale=360:-2,{M.VERS_RGB}", v])
     return v if os.path.exists(v) else _vignette_vide()
 
 

@@ -916,3 +916,83 @@ def test_charte_texte_autocollant_et_dessins():
     assert blocs[2]["type"] == "doodle" and blocs[2]["trait"] == "accent" and "script" not in blocs[3]
     v = V.nouveau_visuel(ch["gabarits"][0], "story", {"titre": "Ça arrive hein !"}, None, ch)
     assert [b["type"] for b in v["blocs"]] == ["forme", "texte", "doodle", "doodle"]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg absent")
+@pytest.mark.parametrize("hdr", [False, True])
+def test_couleurs_identiques_a_l_export(tmp_path, hdr):
+    """Les couleurs exportées sont celles de la source (vidéo normale, ou HDR de téléphone convertie en SDR)."""
+    import numpy as np
+    vert, peau = (40, 160, 90), (205, 145, 115)
+    src = tmp_path / "brut.mp4"
+    couleur = "zscale=tin=709:min=709:pin=709:rin=limited:t=arib-std-b67:m=2020_ncl:p=2020:r=limited,format=yuv420p10le" \
+        if hdr else "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+    balises = ["-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", "arib-std-b67"] if hdr else \
+        ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+    if hdr and not M._a_le_filtre("zscale"):
+        pytest.skip("ffmpeg sans zscale")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "color=c=0x%02X%02X%02X:s=720x640:r=30:d=4[a];color=c=0x%02X%02X%02X:s=720x640:r=30:d=4[b];"
+                    "[a][b]vstack" % (*vert, *peau), "-f", "lavfi", "-i", "sine=frequency=220:duration=4",
+                    "-vf", couleur, "-c:v", "libx265" if hdr else "libx264", "-preset", "ultrafast", *balises,
+                    "-c:a", "aac", "-shortest", str(src)], check=True)
+    R = M.Reglages(etalonnage=False, duree_fin=0.3, logo_en_coin=False, ecran_fin=False, effets_sonores="aucun",
+                   police_serif=os.path.join(RACINE, "app", "polices", "serif.ttf"),
+                   police_grasse=os.path.join(RACINE, "app", "polices", "gras.ttf"))
+    plan = M.construire_plan([{"w": "Bonjour", "s": 0.3, "e": 0.6}], M.duree_video(str(src)), R)
+    for p in plan["plans"]:
+        p["zoom"] = 1.0
+    plan["groupes"] = []
+    out = tmp_path / "monte.mp4"
+    M.monter(str(src), plan, R, str(out), progression=False)
+    d = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                   "stream=color_space,color_transfer", "-of", "json", str(out)],
+                                  capture_output=True, text=True).stdout)["streams"][0]
+    assert d == {"color_space": "bt709", "color_transfer": "bt709"}
+    milieu = f"{M.duree_video(str(out)) / 2:.2f}"
+    brut = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", milieu, "-i", str(out), "-frames:v", "1", "-vf",
+                           "scale=in_color_matrix=bt709:in_range=tv", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                          capture_output=True).stdout
+    im = np.frombuffer(brut, np.uint8).reshape(M.H, M.W, 3).astype(int)
+    for (y, attendu) in ((int(M.H * 0.18), vert), (int(M.H * 0.80), peau)):
+        obtenu = im[y - 20:y + 20, M.W // 2 - 20:M.W // 2 + 20].reshape(-1, 3).mean(axis=0)
+        # HDR → SDR : la courbe de conversion adoucit un peu ; avant correction, l'écart dépassait 50
+        assert max(abs(obtenu - np.array(attendu))) < (22 if hdr else 9), (hdr, attendu, obtenu.round())
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg absent")
+def test_recadrage_choisi_dans_l_apercu(tmp_path):
+    """Le centre et le zoom choisis dans l'aperçu (plan et illustration) sont ceux de l'export."""
+    import numpy as np
+    from PIL import Image
+    src = tmp_path / "paysage.mp4"            # moitié gauche rouge, moitié droite verte
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "color=c=red:s=640x720:r=30:d=3[a];color=c=green:s=640x720:r=30:d=3[b];[a][b]hstack",
+                    "-f", "lavfi", "-i", "sine=duration=3", "-c:v", "libx264", "-preset", "ultrafast", "-shortest",
+                    str(src)], check=True)
+    img = tmp_path / "ill.png"                # image : haut bleu, bas jaune
+    im = Image.new("RGB", (800, 1600), (0, 0, 255)); im.paste((255, 255, 0), (0, 800, 800, 1600)); im.save(img)
+    R = M.Reglages(etalonnage=False, duree_fin=0.3, logo_en_coin=False, ecran_fin=False, effets_sonores="aucun",
+                   illustrations=[{"deb": 2.0, "fin": 3.0, "fichier": str(img), "type": "image", "zoom": 2.0, "cy": 1.0}],
+                   police_serif=os.path.join(RACINE, "app", "polices", "serif.ttf"),
+                   police_grasse=os.path.join(RACINE, "app", "polices", "gras.ttf"))
+
+    def rendu(cx):
+        plan = M.construire_plan([{"w": "Bonjour", "s": 0.1, "e": 2.9}], M.duree_video(str(src)), R)
+        plan["groupes"] = []
+        plan["plans"] = [{"a": 0.0, "b": 3.0, "o": 0.0, "zoom": 1.0, "cx": cx, "cy": 0.5}]
+        plan["corps"], plan["total"] = 3.0, 3.0
+        out = tmp_path / f"monte_{cx}.mp4"
+        M.monter(str(src), plan, R, str(out), progression=False)
+        images = []
+        for t in ("1.0", "2.5"):
+            brut = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", t, "-i", str(out), "-frames:v", "1",
+                                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+            images.append(np.frombuffer(brut, np.uint8).reshape(M.H, M.W, 3).astype(int).mean(axis=(0, 1)))
+        return images
+
+    gauche, ill = rendu(0.0)
+    droite, _ = rendu(1.0)
+    assert gauche[0] > 200 and gauche[1] < 60          # cadré à gauche : rouge
+    assert droite[1] > 90 and droite[0] < 60           # cadré à droite : vert
+    assert ill[0] > 200 and ill[1] > 200 and ill[2] < 60   # illustration zoomée, cadrée en bas : jaune

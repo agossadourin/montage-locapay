@@ -55,13 +55,70 @@ class Reglages:
     duree_transition: float = 0.25
 
 
-ETALONNAGES = {
-    "naturel": "eq=contrast=1.03:saturation=1.03",
-    "chaud": "eq=contrast=1.06:saturation=1.08:gamma=0.98,colorbalance=rs=0.03:bs=-0.03:rm=0.02:bm=-0.02",
-    "contrasté": "eq=contrast=1.15:saturation=1.12:gamma=0.96",
-    "froid": "eq=contrast=1.05:saturation=1.0,colorbalance=rs=-0.03:bs=0.04:bm=0.02",
-    "désaturé": "eq=contrast=1.08:saturation=0.72",
+ETALONNAGES = {      # {rgb} : endroit où l'image passe de YUV (BT.709) en RGB, sans erreur de couleur
+    "naturel": "eq=contrast=1.03:saturation=1.03,{rgb}",
+    "chaud": "eq=contrast=1.06:saturation=1.08:gamma=0.98,{rgb},colorbalance=rs=0.03:bs=-0.03:rm=0.02:bm=-0.02",
+    "contrasté": "eq=contrast=1.15:saturation=1.12:gamma=0.96,{rgb}",
+    "froid": "eq=contrast=1.05:saturation=1.0,{rgb},colorbalance=rs=-0.03:bs=0.04:bm=0.02",
+    "désaturé": "eq=contrast=1.08:saturation=0.72,{rgb}",
 }
+
+
+# ============================================================ couleurs exactes
+# Toute vidéo lue est ramenée en YUV BT.709 « TV » 8 bits (les vidéos HDR des téléphones — HLG, PQ — sont
+# converties en SDR), passée en RGB avec la bonne matrice, puis réencodée en BT.709 balisé : les couleurs de
+# l'export sont celles de l'aperçu, dans QuickTime comme sur les réseaux.
+VERS_RGB = "scale=in_color_matrix=bt709:in_range=tv,format=rgb24"
+VERS_YUV = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+BALISES_COULEUR = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+_HDR = ("smpte2084", "arib-std-b67")
+_infos_couleur, _filtres = {}, {}
+
+
+def _a_le_filtre(nom):
+    if nom not in _filtres:
+        try:
+            liste = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
+            _filtres[nom] = any(l.split()[1:2] == [nom] for l in liste.splitlines())
+        except OSError:
+            _filtres[nom] = False
+    return _filtres[nom]
+
+
+def infos_couleur(fichier):
+    """Transfert (HDR ?), matrice et plage de couleur de la vidéo."""
+    if fichier not in _infos_couleur:
+        try:
+            out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                  "stream=pix_fmt,color_transfer,color_space,color_range,width,height", "-of", "json",
+                                  fichier], capture_output=True, text=True).stdout
+            d = (json.loads(out).get("streams") or [{}])[0]
+        except (OSError, ValueError):
+            d = {}
+        _infos_couleur[fichier] = d
+    return _infos_couleur[fichier]
+
+
+def filtre_couleur(fichier):
+    """Début de chaîne -vf : la vidéo en YUV BT.709 « TV » 8 bits, HDR converti en SDR."""
+    d = infos_couleur(fichier)
+    if d.get("color_transfer") in _HDR and _a_le_filtre("zscale"):
+        return ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:desat=0,"
+                "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+    espace = d.get("color_space") or ""
+    if espace in ("bt709",):
+        m = "709"
+    elif espace in ("smpte170m", "bt470bg"):
+        m = "170m"
+    elif espace.startswith("bt2020"):
+        m = "2020_ncl"
+    else:                                          # non balisée : HD → BT.709, définition standard → BT.601
+        m = "709" if max(int(d.get("width") or 0), int(d.get("height") or 0)) >= 1000 else "170m"
+    plein = d.get("color_range") == "pc" or str(d.get("pix_fmt", "")).startswith("yuvj")
+    if _a_le_filtre("zscale"):
+        return f"zscale=min={m}:rin={'full' if plein else 'limited'}:m=709:r=limited,format=yuv420p"
+    m_sws = {"709": "bt709", "170m": "smpte170m", "2020_ncl": "bt2020"}[m]
+    return f"scale=in_range={'pc' if plein else 'tv'}:out_range=tv:in_color_matrix={m_sws},format=yuv420p"
 
 
 def hex2rgb(h):
@@ -778,10 +835,11 @@ def premontage(morceaux, sortie, rappel=None):
         son = a_du_son(chemin)
         if not son:
             cmd += ["-f", "lavfi", "-t", f"{fin - deb:.3f}", "-i", f"anullsrc=r={SR}:cl=stereo"]
-        cmd += ["-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},setsar=1,format=yuv420p",
+        cmd += ["-vf", f"{filtre_couleur(chemin)},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                       f"fps={FPS},setsar=1,format=yuv420p",
                 "-af", f"aresample={SR},aformat=channel_layouts=stereo",
                 "-map", "0:v:0", "-map", "0:a:0" if son else "1:a:0",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", *BALISES_COULEUR,
                 "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", part]
         subprocess.run(cmd, check=True)
         parties.append(part)
@@ -933,6 +991,8 @@ class Illustration:
         self.fichier = item["fichier"]
         self.type = item.get("type") or ("video" if self.fichier.lower().endswith(EXT_VIDEO) else "image")
         self.mode = mode_cadrage(item)
+        self.zoom = min(4.0, max(1.0, float(item.get("zoom") or 1.0)))       # recadrage fait dans l'éditeur
+        self.cx, self.cy = (min(1.0, max(0.0, float(item.get(k, 0.5)))) for k in ("cx", "cy"))
         self.proc, self.img, self.fond, self.idx, self.derniere = None, None, None, -1, None
 
     def image(self, st):
@@ -957,18 +1017,25 @@ class Illustration:
                 im = Image.open(self.fichier).convert("RGB")
                 s = max(W / im.width, H / im.height) * 1.10
                 self.img = im.resize((int(im.width * s) + 1, int(im.height * s) + 1), Image.LANCZOS)
-            cw, ch = W * 1.10 / z, H * 1.10 / z
-            x0, y0 = (self.img.width - cw) / 2, (self.img.height - ch) / 2
+            cw, ch = W * 1.10 / (z * self.zoom), H * 1.10 / (z * self.zoom)
+            x0 = min(max(self.img.width * self.cx - cw / 2, 0), self.img.width - cw)
+            y0 = min(max(self.img.height * self.cy - ch / 2, 0), self.img.height - ch)
             return self.img.resize((W, H), Image.BICUBIC, box=(x0, y0, x0 + cw, y0 + ch)).convert("RGBA")
         if self.proc is None:
             if self.mode == "adapter":                 # vidéo entière au centre, sur sa propre version floutée
-                vf = (f"fps={FPS},setsar=1,split[a][b];"
+                vf = (f"{filtre_couleur(self.fichier)},{VERS_RGB},fps={FPS},setsar=1,split[a][b];"
                       f"[a]scale={W // 8}:{H // 8}:force_original_aspect_ratio=increase,crop={W // 8}:{H // 8},"
                       f"gblur=sigma=5,scale={W}:{H},format=rgb24,colorchannelmixer=rr=0.55:gg=0.55:bb=0.55[fond];"
                       f"[b]scale={W}:-2[av];[fond][av]overlay=(W-w)/2:(H-h)/2")
                 args = ["-filter_complex", vf]
             else:
-                args = ["-vf", f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"]
+                vw, vh = dimensions_media(self.fichier) or (W, H)
+                k = max(W / vw, H / vh) * self.zoom
+                iw, ih = int(math.ceil(vw * k / 2) * 2), int(math.ceil(vh * k / 2) * 2)
+                x0 = int(min(max(iw * self.cx - W / 2, 0), iw - W))
+                y0 = int(min(max(ih * self.cy - H / 2, 0), ih - H))
+                args = ["-vf", f"{filtre_couleur(self.fichier)},fps={FPS},scale={iw}:{ih},crop={W}:{H}:{x0}:{y0},"
+                                  f"setsar=1,{VERS_RGB}"]
             self.proc = subprocess.Popen(
                 ["ffmpeg", "-loglevel", "error", "-i", self.fichier, "-an"] + args +
                 ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
@@ -1020,9 +1087,11 @@ def monter(video, plan, R: Reglages, sortie, musique=None, progression=True, rap
     sw, sh = _taille_affichee(video)
     s = max(W / sw, H / sh)
     SW, SH = int(math.ceil(sw * s / 2) * 2), int(math.ceil(sh * s / 2) * 2)
-    vf = f"fps={FPS},scale={SW}:{SH}:flags=bicubic"
+    vf = f"{filtre_couleur(video)},fps={FPS},scale={SW}:{SH}:flags=bicubic,"
     if R.etalonnage and R.style_etalonnage in ETALONNAGES:
-        vf += "," + ETALONNAGES[R.style_etalonnage]
+        vf += ETALONNAGES[R.style_etalonnage].replace("{rgb}", VERS_RGB)
+    else:
+        vf += VERS_RGB
     principal = LecteurSource(video, vf, SW, SH)
     aux_a, aux_b = LecteurSource(video, vf, SW, SH), LecteurSource(video, vf, SW, SH)   # transitions
     image_source = principal.image
@@ -1031,10 +1100,12 @@ def monter(video, plan, R: Reglages, sortie, musique=None, progression=True, rap
         frac = min(1.0, max(0.0, (st - p["a"]) / max(1e-6, p["b"] - p["a"])))
         return p["zoom"] * (1.0 + 0.025 * frac) * 1.03
 
-    def cadrer(img, p, st, z=None):
+    def cadrer(img, p, st, z=None, centre=None):
+        """Fenêtre W×H/z centrée sur (cx, cy) du plan — le recadrage fait dans l'aperçu de l'éditeur."""
         z = zoom_effectif(p, st) if z is None else z
+        cx, cy = centre or (float(p.get("cx", 0.5)), float(p.get("cy", 0.5)))
         cw, ch = W / z, H / z
-        x0 = min(max(SW / 2 - cw / 2, 0), SW - cw); y0 = min(max(SH * 0.5 - ch / 2, 0), SH - ch)
+        x0 = min(max(SW * cx - cw / 2, 0), SW - cw); y0 = min(max(SH * cy - ch / 2, 0), SH - ch)
         return img.resize((W, H), Image.BICUBIC, box=(x0, y0, x0 + cw, y0 + ch)).convert("RGBA")
 
     d_tr = max(0.08, float(getattr(R, "duree_transition", 0.25) or 0.25))
@@ -1052,8 +1123,8 @@ def monter(video, plan, R: Reglages, sortie, musique=None, progression=True, rap
 
     tmp_v = sortie + ".video.mp4"
     ecrivain = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                                 "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset",
-                                 "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", tmp_v], stdin=subprocess.PIPE)
+                                 "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", VERS_YUV, "-c:v", "libx264",
+                                 "-preset", "veryfast", "-crf", "18", *BALISES_COULEUR, tmp_v], stdin=subprocess.PIPE)
     nb = int(round(total * FPS)); j = 0
     for n in range(nb):
         ot = n / FPS
@@ -1079,7 +1150,9 @@ def monter(video, plan, R: Reglages, sortie, musique=None, progression=True, rap
                     pa, pb, B, prog, typ = tr
                     e = prog * prog * (3 - 2 * prog)
                     za, zb = zoom_effectif(pa, st), zoom_effectif(pb, st)
-                    canvas = cadrer(img, p, st, z=za + (zb - za) * e)
+                    centre = tuple(float(pa.get(k, 0.5)) + (float(pb.get(k, 0.5)) - float(pa.get(k, 0.5))) * e
+                                   for k in ("cx", "cy"))
+                    canvas = cadrer(img, p, st, z=za + (zb - za) * e, centre=centre)
                 elif tr is not None:
                     pa, pb, B, prog, typ = tr
                     sa = min(max(0.0, pa["b"] + (ot - B)), duree_src - 1.0 / FPS)   # le plan d'avant continue un peu

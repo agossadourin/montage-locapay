@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.7.0 — 2026-12-06
+- **Couleurs exactes à l'export** : la vidéo exportée a les couleurs de l'aperçu. Avant, l'export convertissait avec la mauvaise matrice (BT.601) sans baliser le fichier (verts ternes, rouges tirant au magenta), et les vidéos HDR des téléphones (iPhone, Samsung : HLG / HDR10) sortaient délavées. Désormais : conversion HDR → SDR, matrice BT.709 de bout en bout, fichier balisé BT.709. Vaut pour la vidéo, les illustrations, l'assemblage de plusieurs rushs et les vignettes.
+- **Recadrer dans l'aperçu** : bouton « Recadrer » (touche R) sous l'aperçu, ou dans l'inspecteur d'un plan ou d'une illustration. Glisser pour déplacer, molette ou pincement pour zoomer, double-clic pour recentrer. L'export reprend exactement le même cadre.
+
 ## 1.6.0 — 2026-11-25
 - **Version Windows** (10 / 11, 64 bits) : installateur `Raccord-Setup.exe` sans droits administrateur (Python, ffmpeg, modèle de transcription installés dans le dossier de Raccord), icônes menu Démarrer et Bureau, fenêtre dédiée via Edge ou Chrome, désinstallation propre.
 - Vidéos rangées dans le vrai dossier Vidéos de Windows (OneDrive compris), journal dans `%LOCALAPPDATA%\Raccord\Raccord.log`.

@@ -68,6 +68,18 @@ header .actions .sep{width:1px;height:20px;background:var(--ligne-forte);margin:
 #b-lecture{width:40px;height:40px;border-radius:50%;justify-content:center;padding:0;background:var(--texte);color:#1d1c28}
 #b-lecture:hover{background:#fff}
 #b-lecture .ico{width:16px;height:16px;stroke-width:0}
+#b-recadrer{margin-left:auto;gap:6px}
+#b-recadrer.actif{background:var(--accent);color:#2a1800;border-color:var(--accent)}
+#recadrage{position:absolute;inset:0;z-index:30;display:none;cursor:grab;touch-action:none;
+  box-shadow:inset 0 0 0 2px var(--accent)}
+#recadrage.actif{display:block}
+#recadrage.glisse{cursor:grabbing}
+#recadrage .grille3{position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(90deg,transparent calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% + .5px),transparent calc(33.33% + .5px),transparent calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% + .5px),transparent calc(66.66% + .5px)),
+  linear-gradient(180deg,transparent calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% + .5px),transparent calc(33.33% + .5px),transparent calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% + .5px),transparent calc(66.66% + .5px))}
+#recadrage .cible{position:absolute;left:8px;top:8px;font-size:11px;font-weight:600;color:#2a1800;background:var(--accent);border-radius:5px;padding:3px 7px}
+#recadrage .info{position:absolute;left:8px;right:8px;bottom:10px;text-align:center;font-size:11px;line-height:1.45;color:#fff;
+  background:rgba(20,20,28,.8);border-radius:6px;padding:6px 8px;pointer-events:none}
 #temps{font-family:"Marque Serif","PoliceTexte",Georgia,serif;font-style:italic;font-size:22px;letter-spacing:.01em;
   font-variant-numeric:tabular-nums lining-nums;color:#fff;min-width:200px}
 #temps small{font-size:14px;color:rgba(255,255,255,.5);margin-left:6px}
@@ -245,10 +257,13 @@ header .actions .sep{width:1px;height:20px;background:var(--ligne-forte);margin:
         <div id="aide-edit">✏️ Entrée : valider · Échap : annuler<br>Astuce : hors édition, ⌥ + clic sur un mot = mot clé en GRAS</div>
         <img id="logo-coin" alt="">
         <div id="fin"><img id="logo-fin" alt=""></div>
+        <div id="recadrage"><div class="grille3"></div><span class="cible"></span>
+          <div class="info">Glissez pour déplacer · molette ou pincement pour zoomer<br>Double-clic : recentrer · Échap ou Entrée : terminer</div></div>
       </div>
       <div id="transport">
         <button id="b-lecture" title="Lecture / pause (Espace)"><i data-i="lire"></i></button>
         <span class="temps" id="temps">00:00,0</span>
+        <button id="b-recadrer" title="Recadrer l'image affichée : glisser pour déplacer, molette pour zoomer (R)"><i data-i="recadrer"></i>Recadrer</button>
       </div>
     </div>
     
@@ -295,6 +310,7 @@ const SYS = navigator.userAgent.includes("Windows") ? { lecteur: "le lecteur vid
 "use strict";
 const $ = (id) => document.getElementById(id);
 const ICONES = {
+  recadrer: '<path d="M6 2.5V16a2 2 0 0 0 2 2h13.5"/><path d="M18 21.5V8a2 2 0 0 0-2-2H2.5"/>',
   retour: '<path d="M15 18l-6-6 6-6"/>',
   reglages: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   style: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.7-1 1.2-1.9-.6-1.1 0-2.4 1.3-2.4H17a4 4 0 0 0 4-4C21 7.4 17 3 12 3z"/><circle cx="7.5" cy="11.5" r="1.1"/><circle cx="10.5" cy="7.5" r="1.1"/><circle cx="15.5" cy="8" r="1.1"/>',
@@ -588,7 +604,12 @@ function rendreScene(forcerSeek) {
     const f = clamp(rel / Math.max(0.1, il.fin - il.deb), 0, 1);
     if (el && el.tagName === "VIDEO") {
       for (const x of adapte ? [el, fondEl] : [el]) { if (Math.abs(x.currentTime - rel) > 0.3) x.currentTime = rel; if (lecture && x.paused) x.play().catch(() => {}); if (!lecture && !x.paused) x.pause(); }
-    } else if (el) el.style.scale = String(adapte ? 1 + 0.06 * f : 1 + 0.08 * f);   // léger zoom avant (Ken Burns)
+    }
+    if (el && adapte) { el.style.translate = ""; el.style.transformOrigin = ""; if (el.tagName !== "VIDEO") el.style.scale = String(1 + 0.06 * f); }
+    else if (el) {                               // plein écran : recadrage choisi (zoom, centre) + léger zoom avant sur les images
+      const z = clamp(il.zoom || 1, 1, 4) * (el.tagName === "VIDEO" ? 1 : 1 + 0.08 * f), [dx, dy] = decalage(el, il, z);
+      el.style.scale = String(z); el.style.translate = `${dx.toFixed(1)}px ${dy.toFixed(1)}px`; el.style.transformOrigin = "50% 50%";
+    }
   } else { cIll.style.display = "none"; illCourante = null; }
   rendreSousTitres(s, !!ec);
   const dernierClip = cps[cps.length - 1];
@@ -597,31 +618,44 @@ function rendreScene(forcerSeek) {
 }
 
 // Place et anime les deux lecteurs (cadrage, transition) pour l'image au temps t.
+// Décalage (px) qui centre le cadrage sur (cx, cy) de l'image « cover », borné aux bords — même calcul qu'à l'export.
+function decalage(x, cad, z) {
+  const vw = x.videoWidth || x.naturalWidth, vh = x.videoHeight || x.naturalHeight, sc = $("scene");
+  const bw = sc.clientWidth, bh = sc.clientHeight;
+  if (!vw || !vh || !cad || !bw) return [0, 0];
+  const k = Math.max(bw / vw, bh / vh), iw = vw * k, ih = vh * k;
+  const X = clamp((cad.cx ?? 0.5) * iw, bw / (2 * z), Math.max(bw / (2 * z), iw - bw / (2 * z)));
+  const Y = clamp((cad.cy ?? 0.5) * ih, bh / (2 * z), Math.max(bh / (2 * z), ih - bh / (2 * z)));
+  return [-z * (X - iw / 2), -z * (Y - ih / 2)];
+}
 function poserLecteurs(c, s, tr) {
   const f = filtre(), fl = $("flash");
-  const style = (x, z, o = 1, tx = 0, zi = 1) => { x.style.transform = `translateX(${tx}%) scale(${z})`; x.style.opacity = o; x.style.zIndex = zi; x.style.filter = f; };
+  const style = (x, z, o = 1, tx = 0, zi = 1, cad = c) => { const [dx, dy] = decalage(x, cad, z);
+    x.style.transform = `translateX(${tx}%) translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${z})`; x.style.opacity = o; x.style.zIndex = zi; x.style.filter = f; };
   const parClip = (id) => lect.find(x => x.dataset.clip === id);
   fl.style.opacity = 0;
   lect.forEach(x => { x.style.opacity = 0; x.style.zIndex = 0; });
   if (tr && contigu(tr.c, tr.n)) {               // simple recadrage : le zoom glisse d'un cadrage à l'autre
     const m = vA();
     if (tr.typ === "flash") { style(m, zoomPlan(c, s)); fl.style.opacity = Math.pow(Math.max(0, 1 - Math.abs(tr.p - 0.5) / 0.5), 1.5) * 0.92; }
-    else { const za = zoomPlan(tr.c, s), zb = zoomPlan(tr.n, s); style(m, za + (zb - za) * lisse(tr.p)); }
+    else { const za = zoomPlan(tr.c, s), zb = zoomPlan(tr.n, s), e = lisse(tr.p), mi = (k) => (tr.c[k] ?? 0.5) + ((tr.n[k] ?? 0.5) - (tr.c[k] ?? 0.5)) * e;
+      style(m, za + (zb - za) * e, 1, 0, 1, { cx: mi("cx"), cy: mi("cy") }); }
     return;
   }
   const ea = tr && parClip(tr.c.id), eb = tr && parClip(tr.n.id);
   if (!tr || !ea || !eb || ea === eb) { style(vA(), zoomPlan(c, s)); return; }
   const za = zoomPlan(tr.c, tr.sa), zb = zoomPlan(tr.n, tr.sb), p = tr.p, e = lisse(p);
-  if (tr.typ === "fondu") { style(ea, za, 1, 0, 1); style(eb, zb, e, 0, 2); }
+  const ca = tr.c, cb = tr.n;
+  if (tr.typ === "fondu") { style(ea, za, 1, 0, 1, ca); style(eb, zb, e, 0, 2, cb); }
   else if (tr.typ === "zoom") {
-    style(ea, za * (1 + 0.45 * Math.pow(Math.min(1, p / 0.5), 2)), 1, 0, 1);
+    style(ea, za * (1 + 0.45 * Math.pow(Math.min(1, p / 0.5), 2)), 1, 0, 1, ca);
     const k = clamp((p - 0.38) / 0.24, 0, 1);
-    style(eb, zb * (1 + 0.45 * Math.pow(Math.min(1, (1 - p) / 0.5), 2)), k, 0, 2);
+    style(eb, zb * (1 + 0.45 * Math.pow(Math.min(1, (1 - p) / 0.5), 2)), k, 0, 2, cb);
   } else if (tr.typ === "flash") {
-    style(p < 0.5 ? ea : eb, p < 0.5 ? za : zb, 1, 0, 1);
+    style(p < 0.5 ? ea : eb, p < 0.5 ? za : zb, 1, 0, 1, p < 0.5 ? ca : cb);
     fl.style.opacity = Math.pow(Math.max(0, 1 - Math.abs(p - 0.5) / 0.5), 1.5) * 0.92;
-  } else if (tr.typ === "glissement") { style(ea, za, 1, -100 * e, 1); style(eb, zb, 1, 100 * (1 - e), 2); }
-  else style(p < 0.5 ? ea : eb, p < 0.5 ? za : zb);
+  } else if (tr.typ === "glissement") { style(ea, za, 1, -100 * e, 1, ca); style(eb, zb, 1, 100 * (1 - e), 2, cb); }
+  else style(p < 0.5 ? ea : eb, p < 0.5 ? za : zb, 1, 0, 1, p < 0.5 ? ca : cb);
 }
 
 function prochainSaut(k) { const cps = clips(); for (let j = k + 1; j < cps.length; j++) if (!contigu(cps[j - 1], cps[j])) return cps[j]; return null; }
@@ -676,6 +710,7 @@ function boucle(ts) {
   requestAnimationFrame(boucle);
 }
 function jouer() {
+  if (recadrage) basculerRecadrage(false);
   if (t >= total() - 0.05) t = 0;
   lecture = true; $("b-lecture").innerHTML = icone("pause");
   rendreScene(true);
@@ -684,7 +719,7 @@ function jouer() {
   dernier = performance.now(); requestAnimationFrame(boucle);
 }
 function arreter() { lecture = false; $("b-lecture").innerHTML = icone("lire"); lect.forEach(x => x.pause()); aMus.pause(); const iv = $("c-ill").querySelector("video"); if (iv) iv.pause(); }
-function allerA(x) { t = clamp(x, 0, total() - 0.001); rendreScene(true); suivreTete(); }
+function allerA(x) { t = clamp(x, 0, total() - 0.001); rendreScene(true); suivreTete(); if (recadrage) majRecadrage(); }
 function suivreTete() { const d = $("defile"), x = t * pxs; if (x < d.scrollLeft + 20 || x > d.scrollLeft + d.clientWidth - 40) d.scrollLeft = Math.max(0, x - d.clientWidth / 3); }
 
 // ------------------------------------------------------------------ timeline
@@ -924,12 +959,15 @@ function inspecter() {
     // (sel.trans : ouvert depuis le repère de transition)
     ins.innerHTML = `<h3>Plan</h3>` +
       champ("Extrait de la vidéo brute", `<div class="rangee"><input type="number" step="0.1" id="i-a" value="${c.a.toFixed(2)}" style="width:90px"> → <input type="number" step="0.1" id="i-b" value="${c.b.toFixed(2)}" style="width:90px"> s</div>`) +
-      champ("Cadrage", `<select id="i-zoom">${[[1, "Normal"], [1.05, "Léger zoom"], [1.15, "Zoom (punch-in)"], [1.25, "Gros plan"]].map(([z, n]) => `<option value="${z}" ${Math.abs((c.zoom || 1) - z) < 0.011 ? "selected" : ""}>${n}</option>`).join("")}</select>`) +
+      champ("Cadrage", `<select id="i-zoom">${[[1, "Normal"], [1.05, "Léger zoom"], [1.15, "Zoom (punch-in)"], [1.25, "Gros plan"]].map(([z, n]) => `<option value="${z}" ${Math.abs((c.zoom || 1) - z) < 0.011 ? "selected" : ""}>${n}</option>`).join("")}${[1, 1.05, 1.15, 1.25].some(z => Math.abs((c.zoom || 1) - z) < 0.011) ? "" : `<option selected>Personnalisé (×${(c.zoom || 1).toFixed(2)})</option>`}</select>
+        <div class="rangee" style="margin-top:6px"><button id="i-recadrer">${icone("recadrer")} Recadrer dans l'aperçu</button>${c.cx != null || c.cy != null ? `<button id="i-recentrer">Recentrer</button>` : ""}</div>`) +
       (proj.clips.indexOf(c) < proj.clips.length - 1 ? champ("Transition vers le plan suivant", `<div class="rangee"><select id="i-trans"><option value="">Comme le style (${(TRANSITIONS[R().transition || "coupe"] || ["?"])[0]})</option>${Object.entries(TRANSITIONS).map(([k, [n, i]]) => `<option value="${k}" ${c.transition === k ? "selected" : ""}>${i} ${n}</option>`).join("")}</select><button id="i-voir-trans" title="Voir la transition">▶︎ Voir</button></div>`) : "") +
       `<div class="rangee" style="margin-top:12px"><button id="i-couper">✂️ Couper ici</button><button class="danger" id="i-suppr">Supprimer</button></div>` + aide;
     $("i-a").onchange = () => { memoriser(); c.a = clamp(+$("i-a").value, 0, c.b - 0.1); apresModif(); };
     $("i-b").onchange = () => { memoriser(); c.b = clamp(+$("i-b").value, c.a + 0.1, proj.duree_source); apresModif(); };
-    $("i-zoom").onchange = () => { memoriser(); c.zoom = +$("i-zoom").value; apresModif(); };
+    $("i-zoom").onchange = () => { if (isNaN(+$("i-zoom").value)) return; memoriser(); c.zoom = +$("i-zoom").value; apresModif(); };
+    $("i-recadrer").onclick = () => { const cc = clips().find(x => x.id === c.id); if (cc && (t < cc.o || t >= cc.o + cc.d)) allerA(cc.o + cc.d / 2); basculerRecadrage(true); };
+    if ($("i-recentrer")) $("i-recentrer").onclick = () => { memoriser(); delete c.cx; delete c.cy; apresModif(); };
     if ($("i-trans")) {
       if (sel.trans) setTimeout(() => $("i-trans").focus(), 0);
       $("i-trans").onchange = () => { memoriser(); if ($("i-trans").value) c.transition = $("i-trans").value; else delete c.transition; apresModif(); };
@@ -990,7 +1028,8 @@ function inspecter() {
       `<p class="aide">${(it.fin - it.deb).toFixed(1)} s · ${it.requete ? "recherche « " + it.requete.replace(/</g, "&lt;") + " »" : it.fichier.split(/[\\/]/).pop()}</p>
       <div class="rangee">${alt.length > 1 ? `<button id="i-autre">🔄 Autre proposition</button>` : ""}<button id="i-remp">📁 Mon fichier</button><button class="danger" id="i-suppr">Supprimer</button></div>` +
       champ("Cadrage", `<select id="i-cadrage">${[["auto", "Automatique"], ["remplir", "Plein écran (bords rognés)"], ["adapter", "Image entière sur fond flou"]].map(([k, n]) => `<option value="${k}" ${(it.cadrage || "auto") === k ? "selected" : ""}>${n}</option>`).join("")}</select>`) +
-      `<p class="aide">Automatique : une image ou vidéo plus large que haute (paysage) est montrée en entière sur un fond flou, au lieu d'être fortement zoomée.</p>
+      `<div class="rangee" style="margin-top:6px"><button id="i-recadrer-ill">${icone("recadrer")} Recadrer dans l'aperçu</button>${it.zoom || it.cx != null ? `<button id="i-recentrer-ill">Recentrer</button>` : ""}</div>
+      <p class="aide">Automatique : une image ou vidéo plus large que haute (paysage) est montrée en entière sur un fond flou, au lieu d'être fortement zoomée. Recadrer la passe en plein écran.</p>
       <label>✨ Créer une image sur mesure (IA)</label>
       <textarea id="i-prompt" rows="5" placeholder="Décrivez l'image voulue…">${(it.prompt || "").replace(/</g, "&lt;")}</textarea>
       <div class="rangee"><button id="i-generer" class="primaire">✨ Créer l'image</button><span class="aide" id="i-gen-info">${generateur === "cloudflare" ? "Gratuit (Cloudflare)" : generateur === "gemini" ? "Gemini · ≈ 0,03 $ par image" : "Configurez un générateur dans les Paramètres"}</span></div>
@@ -1032,6 +1071,8 @@ function inspecter() {
       } catch (e) { $("i-gen-info").textContent = "⚠️ " + e; b.disabled = false; }
     };
     $("i-cadrage").onchange = () => { memoriser(); if ($("i-cadrage").value === "auto") delete it.cadrage; else it.cadrage = $("i-cadrage").value; apresModif(); };
+    $("i-recadrer-ill").onclick = () => { if (t < it.deb || t >= it.fin) { const cc = clips().find(x => it.deb >= x.a && it.deb < x.b); if (cc) allerA(cc.o + (it.deb - cc.a) + Math.min(0.5, (it.fin - it.deb) / 2)); } basculerRecadrage(true); };
+    if ($("i-recentrer-ill")) $("i-recentrer-ill").onclick = () => { memoriser(); delete it.zoom; delete it.cx; delete it.cy; apresModif(); };
   } else if (sel.type === "mus") {
     const m = proj.musique; if (!m) { sel = null; return inspecter(); }
     ins.innerHTML = `<h3>Musique</h3><p class="aide">${(m.titre || m.fichier.split(/[\\/]/).pop()).replace(/</g, "&lt;")}</p>` +
@@ -1244,9 +1285,78 @@ async function exporter() {
 }
 
 // ------------------------------------------------------------------ clavier + boutons
+
+// ---------- Recadrage dans l'aperçu : glisser = déplacer, molette / pincement = zoomer
+let recadrage = false, rcGlisse = null, rcMolette = null;
+function cibleRecadrage() {
+  if (t >= corps()) return null;
+  const pos = versSource(t); if (!pos || ecranA(pos.s)) return null;
+  const il = illA(pos.s);
+  if (il) return { type: "ill", obj: il, nom: "Illustration", el: () => $("c-ill").querySelector(".avant"),
+                   z: () => clamp(il.zoom || 1, 1, 4) * (il.type === "video" ? 1 : 1 + 0.08 * clamp((pos.s - il.deb) / Math.max(0.1, il.fin - il.deb), 0, 1)) };
+  const c = proj.clips.find(x => x.id === pos.c.id); if (!c) return null;
+  return { type: "clip", obj: c, nom: `Plan ${pos.c.k + 1}`, el: () => vA(), z: () => zoomPlan({ ...pos.c, zoom: c.zoom }, pos.s) };
+}
+function majRecadrage() {
+  const cb = cibleRecadrage(), zone = $("recadrage");
+  zone.querySelector(".cible").textContent = cb ? `Recadrer : ${cb.nom} · zoom ×${(cb.type === "clip" ? (cb.obj.zoom || 1) : (cb.obj.zoom || 1)).toFixed(2)}` : "Rien à recadrer ici (écran de couleur ou fin)";
+}
+function basculerRecadrage(on = !recadrage) {
+  recadrage = on; if (on && lecture) arreter();
+  $("recadrage").classList.toggle("actif", on); $("b-recadrer").classList.toggle("actif", on);
+  if (on) majRecadrage();
+}
+function preparerIll(cb) {          // une illustration montrée « en entier sur fond flou » passe en plein écran pour être recadrée
+  if (cb.type === "ill" && $("c-ill").dataset.mode === "adapter") { cb.obj.cadrage = "remplir"; illCourante = null; rendreScene(); }
+}
+function bornerCentre(cb) {          // garde le centre dans la zone utile (pas de bande noire)
+  const el = cb.el(); if (!el) return;
+  const vw = el.videoWidth || el.naturalWidth, vh = el.videoHeight || el.naturalHeight, sc = $("scene");
+  if (!vw || !vh) return;
+  const z = cb.z(), k = Math.max(sc.clientWidth / vw, sc.clientHeight / vh), iw = vw * k, ih = vh * k;
+  const mx = Math.min(0.5, sc.clientWidth / (2 * z * iw)), my = Math.min(0.5, sc.clientHeight / (2 * z * ih));
+  cb.obj.cx = +clamp(cb.obj.cx ?? 0.5, mx, 1 - mx).toFixed(4); cb.obj.cy = +clamp(cb.obj.cy ?? 0.5, my, 1 - my).toFixed(4);
+}
+$("recadrage").addEventListener("pointerdown", (e) => {
+  const cb = cibleRecadrage(); if (!cb) return;
+  e.preventDefault(); $("recadrage").setPointerCapture(e.pointerId); $("recadrage").classList.add("glisse");
+  memoriser(); preparerIll(cb);
+  rcGlisse = { cb, x: e.clientX, y: e.clientY, cx: cb.obj.cx ?? 0.5, cy: cb.obj.cy ?? 0.5, fait: false };
+});
+$("recadrage").addEventListener("pointermove", (e) => {
+  if (!rcGlisse) return;
+  const { cb } = rcGlisse, el = cb.el(); if (!el) return;
+  const vw = el.videoWidth || el.naturalWidth, vh = el.videoHeight || el.naturalHeight, sc = $("scene"); if (!vw || !vh) return;
+  const z = cb.z(), k = Math.max(sc.clientWidth / vw, sc.clientHeight / vh);
+  cb.obj.cx = rcGlisse.cx - (e.clientX - rcGlisse.x) / (z * vw * k);
+  cb.obj.cy = rcGlisse.cy - (e.clientY - rcGlisse.y) / (z * vh * k);
+  bornerCentre(cb); rcGlisse.fait = true; rendreScene();
+});
+const finGlisse = () => {
+  if (!rcGlisse) return; $("recadrage").classList.remove("glisse");
+  if (rcGlisse.fait) apresModif(); else histo.pop();
+  rcGlisse = null; majRecadrage();
+};
+$("recadrage").addEventListener("pointerup", finGlisse); $("recadrage").addEventListener("pointercancel", finGlisse);
+$("recadrage").addEventListener("wheel", (e) => {          // molette (et pincement du trackpad, qui arrive avec ctrl)
+  const cb = cibleRecadrage(); if (!cb) return;
+  e.preventDefault();
+  if (!rcMolette) { memoriser(); preparerIll(cb); } else clearTimeout(rcMolette);
+  const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025));
+  cb.obj.zoom = +clamp((cb.obj.zoom || 1) * f, 1, cb.type === "clip" ? 2.5 : 4).toFixed(3);
+  bornerCentre(cb); rendreScene(); majRecadrage();
+  rcMolette = setTimeout(() => { rcMolette = null; apresModif(); }, 400);
+}, { passive: false });
+$("recadrage").addEventListener("dblclick", () => {
+  const cb = cibleRecadrage(); if (!cb) return;
+  memoriser(); delete cb.obj.cx; delete cb.obj.cy; apresModif(); majRecadrage();
+});
+$("b-recadrer").onclick = () => basculerRecadrage();
 document.addEventListener("keydown", (e) => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
   const mod = e.metaKey || e.ctrlKey;
+  if (recadrage && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); return basculerRecadrage(false); }
+  if (!mod && (e.key === "r" || e.key === "R")) { e.preventDefault(); return basculerRecadrage(); }
   if (e.code === "Space") { e.preventDefault(); lecture ? arreter() : jouer(); }
   else if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? retablir() : annuler(); }
   else if (e.key === "s" || e.key === "S") { if (!mod) couper(); }

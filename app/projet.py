@@ -5,7 +5,7 @@ ancrés sur le temps de la vidéo SOURCE (la voix) : si l'on raccourcit ou dépl
 
 {
   "version": 1, "video": chemin source, "duree_source": s,
-  "clips":        [{"id", "a", "b", "zoom"}]                 # piste vidéo, dans l'ordre de sortie
+  "clips":        [{"id", "a", "b", "zoom", "cx"?, "cy"?}]   # piste vidéo, dans l'ordre de sortie (cx, cy : recadrage)
   "sous_titres":  [{"id", "deb", "fin", "mots": [{"w", "t"}], "cle": index|None}]
   "ecrans":       [{"id", "deb", "fin", "couleur": "#RRGGBB"}]
   "illustrations":[{"id", "deb", "fin", "fichier", "type"}]
@@ -90,6 +90,8 @@ def vers_plan(proj):
         if b - a < 1.0 / M.FPS:
             continue
         plans.append({"a": a, "b": b, "zoom": float(c.get("zoom", 1.0)), "o": o,
+                      "cx": min(1.0, max(0.0, float(c.get("cx", 0.5)))),       # recadrage fait dans l'aperçu
+                      "cy": min(1.0, max(0.0, float(c.get("cy", 0.5)))),
                       "transition": c.get("transition") or None})   # vers le plan suivant (None = style)
         o += b - a
     if not plans:
