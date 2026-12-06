@@ -996,3 +996,25 @@ def test_recadrage_choisi_dans_l_apercu(tmp_path):
     assert gauche[0] > 200 and gauche[1] < 60          # cadré à gauche : rouge
     assert droite[1] > 90 and droite[0] < 60           # cadré à droite : vert
     assert ill[0] > 200 and ill[1] > 200 and ill[2] < 60   # illustration zoomée, cadrée en bas : jaune
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg absent")
+@pytest.mark.parametrize("cadrage", [None, "adapter"])
+def test_illustration_plus_haute_que_l_ecran_montree_en_entier(tmp_path, cadrage):
+    """Un enregistrement d'écran (plus haut que le 9:16) n'est coupé ni en haut ni en bas."""
+    import numpy as np
+    ill = tmp_path / "ecran.mov"              # 738 × 1446 : bande rouge en haut, verte en bas, grise au milieu
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "color=c=red:s=738x60:d=2[a];color=c=gray:s=738x1326:d=2[b];color=c=green:s=738x60:d=2[c];"
+                    "[a][b][c]vstack=inputs=3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    str(ill)], check=True)
+    assert M.mode_cadrage({"fichier": str(ill)}) == "adapter"
+    item = {"deb": 0.0, "fin": 2.0, "fichier": str(ill), "type": "video"}
+    if cadrage:
+        item["cadrage"] = cadrage
+    im = np.asarray(M.Illustration(item).image(0.5).convert("RGB")).astype(int)
+    col = im[:, M.W // 2]
+    rouge = np.where((col[:, 0] > 180) & (col[:, 1] < 80))[0]
+    vert = np.where((col[:, 1] > 90) & (col[:, 0] < 60))[0]
+    assert len(rouge) > 40 and len(vert) > 40, (len(rouge), len(vert))   # les deux bandes sont visibles
+    assert rouge.min() < 10 and vert.max() > M.H - 10                       # tenue par la hauteur

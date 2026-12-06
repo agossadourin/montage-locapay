@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.7.1 — 2026-12-06
+- Illustrations plus hautes que l'écran (enregistrements d'écran de téléphone) : montrées **en entier** sur fond flou, sans être coupées en haut et en bas — en automatique comme en « Image entière ». Avant, « Image entière » se calait sur la largeur et le haut et le bas dépassaient.
+- Recadrer une illustration : dézoomer sous ×1 la remontre en entier ; zoomer une image entière la passe en plein écran.
+
 ## 1.7.0 — 2026-12-06
 - **Couleurs exactes à l'export** : la vidéo exportée a les couleurs de l'aperçu. Avant, l'export convertissait avec la mauvaise matrice (BT.601) sans baliser le fichier (verts ternes, rouges tirant au magenta), et les vidéos HDR des téléphones (iPhone, Samsung : HLG / HDR10) sortaient délavées. Désormais : conversion HDR → SDR, matrice BT.709 de bout en bout, fichier balisé BT.709. Vaut pour la vidéo, les illustrations, l'assemblage de plusieurs rushs et les vignettes.
 - **Recadrer dans l'aperçu** : bouton « Recadrer » (touche R) sous l'aperçu, ou dans l'inspecteur d'un plan ou d'une illustration. Glisser pour déplacer, molette ou pincement pour zoomer, double-clic pour recentrer. L'export reprend exactement le même cadre.

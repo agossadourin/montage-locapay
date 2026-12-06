@@ -92,6 +92,7 @@ header .actions .sep{width:1px;height:20px;background:var(--ligne-forte);margin:
 #c-ill .fond{display:none}
 #c-ill[data-mode=adapter] .fond{display:block;position:absolute;inset:0;filter:blur(16px) brightness(.55);transform:scale(1.15)}
 #c-ill[data-mode=adapter] .avant{position:absolute;left:-4%;top:50%;width:108%;height:auto;object-fit:contain;transform:translateY(-50%)}
+#c-ill[data-mode=adapter][data-haut="1"] .avant{left:0;top:0;width:100%;height:100%;transform:none}
 #st-zone{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;transform:translateY(-50%);pointer-events:none}
 #st-zone .ligne{display:flex;gap:.28em;justify-content:center;white-space:nowrap;line-height:1.05}
 #st-zone span{color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.55);transition:none;display:inline-block}
@@ -596,7 +597,9 @@ function rendreScene(forcerSeek) {
       const fond = fait("fond"), av = fait("avant"); cIll.append(fond, av);
       const cadrage = () => {          // comme à l'export : un média plus large que haut est montré en entier sur fond flou
         const w = av.naturalWidth || av.videoWidth, h = av.naturalHeight || av.videoHeight;
-        cIll.dataset.mode = il.cadrage && il.cadrage !== "auto" ? il.cadrage : (w && h && w / h > 0.8 ? "adapter" : "remplir");
+        cIll.dataset.haut = w && h && w / h < 9 / 16 ? "1" : "";     // plus haut que le cadre : tenu par la hauteur
+        cIll.dataset.mode = il.cadrage && il.cadrage !== "auto" ? il.cadrage : il.zoom != null || il.cx != null ? "remplir"
+          : (w && h && (w / h > 0.8 || w / h < 0.53) ? "adapter" : "remplir");
       };
       av.addEventListener(tag === "video" ? "loadedmetadata" : "load", cadrage); cadrage();
     }
@@ -605,7 +608,7 @@ function rendreScene(forcerSeek) {
     if (el && el.tagName === "VIDEO") {
       for (const x of adapte ? [el, fondEl] : [el]) { if (Math.abs(x.currentTime - rel) > 0.3) x.currentTime = rel; if (lecture && x.paused) x.play().catch(() => {}); if (!lecture && !x.paused) x.pause(); }
     }
-    if (el && adapte) { el.style.translate = ""; el.style.transformOrigin = ""; if (el.tagName !== "VIDEO") el.style.scale = String(1 + 0.06 * f); }
+    if (el && adapte) { el.style.translate = ""; el.style.transformOrigin = ""; el.style.scale = el.tagName !== "VIDEO" && !cIll.dataset.haut ? String(1 + 0.06 * f) : ""; }
     else if (el) {                               // plein écran : recadrage choisi (zoom, centre) + léger zoom avant sur les images
       const z = clamp(il.zoom || 1, 1, 4) * (el.tagName === "VIDEO" ? 1 : 1 + 0.08 * f), [dx, dy] = decalage(el, il, z);
       el.style.scale = String(z); el.style.translate = `${dx.toFixed(1)}px ${dy.toFixed(1)}px`; el.style.transformOrigin = "50% 50%";
@@ -1029,7 +1032,7 @@ function inspecter() {
       <div class="rangee">${alt.length > 1 ? `<button id="i-autre">🔄 Autre proposition</button>` : ""}<button id="i-remp">📁 Mon fichier</button><button class="danger" id="i-suppr">Supprimer</button></div>` +
       champ("Cadrage", `<select id="i-cadrage">${[["auto", "Automatique"], ["remplir", "Plein écran (bords rognés)"], ["adapter", "Image entière sur fond flou"]].map(([k, n]) => `<option value="${k}" ${(it.cadrage || "auto") === k ? "selected" : ""}>${n}</option>`).join("")}</select>`) +
       `<div class="rangee" style="margin-top:6px"><button id="i-recadrer-ill">${icone("recadrer")} Recadrer dans l'aperçu</button>${it.zoom || it.cx != null ? `<button id="i-recentrer-ill">Recentrer</button>` : ""}</div>
-      <p class="aide">Automatique : une image ou vidéo plus large que haute (paysage) est montrée en entière sur un fond flou, au lieu d'être fortement zoomée. Recadrer la passe en plein écran.</p>
+      <p class="aide">Automatique : une image ou vidéo en paysage, ou plus haute que l'écran (enregistrement d'écran de téléphone), est montrée en entier sur un fond flou. En mode « Recadrer » : zoomez pour remplir l'écran, dézoomez pour la revoir en entier.</p>
       <label>✨ Créer une image sur mesure (IA)</label>
       <textarea id="i-prompt" rows="5" placeholder="Décrivez l'image voulue…">${(it.prompt || "").replace(/</g, "&lt;")}</textarea>
       <div class="rangee"><button id="i-generer" class="primaire">✨ Créer l'image</button><span class="aide" id="i-gen-info">${generateur === "cloudflare" ? "Gratuit (Cloudflare)" : generateur === "gemini" ? "Gemini · ≈ 0,03 $ par image" : "Configurez un générateur dans les Paramètres"}</span></div>
@@ -1299,7 +1302,9 @@ function cibleRecadrage() {
 }
 function majRecadrage() {
   const cb = cibleRecadrage(), zone = $("recadrage");
-  zone.querySelector(".cible").textContent = cb ? `Recadrer : ${cb.nom} · zoom ×${(cb.type === "clip" ? (cb.obj.zoom || 1) : (cb.obj.zoom || 1)).toFixed(2)}` : "Rien à recadrer ici (écran de couleur ou fin)";
+  zone.querySelector(".cible").textContent = !cb ? "Rien à recadrer ici (écran de couleur ou fin)"
+    : cb.type === "ill" && $("c-ill").dataset.mode === "adapter" ? `Recadrer : ${cb.nom} · en entier (zoomez pour remplir l'écran)`
+    : `Recadrer : ${cb.nom} · zoom ×${(cb.obj.zoom || 1).toFixed(2)}${cb.type === "ill" ? " (dézoomez pour la voir en entier)" : ""}`;
 }
 function basculerRecadrage(on = !recadrage) {
   recadrage = on; if (on && lecture) arreter();
@@ -1341,8 +1346,16 @@ $("recadrage").addEventListener("pointerup", finGlisse); $("recadrage").addEvent
 $("recadrage").addEventListener("wheel", (e) => {          // molette (et pincement du trackpad, qui arrive avec ctrl)
   const cb = cibleRecadrage(); if (!cb) return;
   e.preventDefault();
-  if (!rcMolette) { memoriser(); preparerIll(cb); } else clearTimeout(rcMolette);
   const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025));
+  if (cb.type === "ill") {
+    const entier = $("c-ill").dataset.mode === "adapter";
+    if (entier && f <= 1) return;                            // déjà montrée en entier
+    if (!entier && f < 1 && (cb.obj.zoom || 1) <= 1.001) {   // dézoomer encore : l'illustration est montrée en entier
+      memoriser(); cb.obj.cadrage = "adapter"; delete cb.obj.zoom; delete cb.obj.cx; delete cb.obj.cy;
+      illCourante = null; apresModif(); majRecadrage(); return;
+    }
+  }
+  if (!rcMolette) { memoriser(); preparerIll(cb); } else clearTimeout(rcMolette);
   cb.obj.zoom = +clamp((cb.obj.zoom || 1) * f, 1, cb.type === "clip" ? 2.5 : 4).toFixed(3);
   bornerCentre(cb); rendreScene(); majRecadrage();
   rcMolette = setTimeout(() => { rcMolette = null; apresModif(); }, 400);

@@ -964,12 +964,19 @@ def dimensions_media(fichier):
 
 def mode_cadrage(item, dims=None):
     """« remplir » (plein écran, rogné) ou « adapter » (image entière sur fond flou).
-    En automatique : on adapte dès que le média est plus large que haut, pour ne pas le zoomer exagérément."""
+    En automatique : on adapte dès que le média est plus large que haut (pour ne pas le zoomer exagérément),
+    ou nettement plus haut que le 9:16 (enregistrement d'écran de téléphone : sinon le haut et le bas seraient coupés)."""
     mode = (item.get("cadrage") or "auto") if isinstance(item, dict) else "auto"
     if mode in ("remplir", "adapter"):
         return mode
+    if any(k in item for k in ("zoom", "cx", "cy")):     # recadrée à la main : plein écran
+        return "remplir"
     dims = dims or dimensions_media(item["fichier"])
-    return "adapter" if dims and dims[0] / max(1, dims[1]) > 0.8 else "remplir"
+    r = dims[0] / max(1, dims[1]) if dims else 0.5625
+    return "adapter" if r > 0.8 or r < RATIO_TRES_HAUT else "remplir"
+
+
+RATIO_TRES_HAUT = 0.53      # plus haut que ça (largeur / hauteur), « remplir » couperait plus de 6 % en haut et en bas
 
 
 def _fond_flou(im):
@@ -1002,15 +1009,21 @@ class Illustration:
             if self.img is None:
                 im = Image.open(self.fichier).convert("RGB")
                 self.fond = _fond_flou(im).convert("RGBA")
-                s = W * 1.08 / im.width
-                self.img = im.resize((int(im.width * s), int(im.height * s)), Image.LANCZOS).convert("RGBA")
-            zz = 1.0 + 0.06 * frac
-            w, h = int(W * zz), int(W * zz * self.img.height / self.img.width)
+                self.large = im.width / im.height >= W / H          # limité par la largeur (sinon par la hauteur)
+                s = W * 1.08 / im.width if self.large else min(W / im.width, H / im.height)
+                self.img = im.resize((max(1, int(im.width * s)), max(1, int(im.height * s))), Image.LANCZOS).convert("RGBA")
+            if self.large:                             # léger zoom avant, avec un petit débord à gauche et à droite
+                zz = 1.0 + 0.06 * frac
+                w, h = int(W * zz), int(W * zz * self.img.height / self.img.width)
+                ims = self.img.resize((w, h), Image.BICUBIC)
+            else:                                      # plus haut que le cadre : montré en entier, sans zoom
+                ims = self.img; w, h = ims.size
             cadre = self.fond.copy()
-            ims = self.img.resize((w, h), Image.BICUBIC)
-            if w > W:                                  # léger débord à gauche et à droite
+            if w > W:
                 ims, w = ims.crop(((w - W) // 2, 0, (w - W) // 2 + W, h)), W
-            cadre.alpha_composite(ims, ((W - w) // 2, max(0, (H - h) // 2)))
+            if h > H:
+                ims, h = ims.crop((0, (h - H) // 2, w, (h - H) // 2 + H)), H
+            cadre.alpha_composite(ims, ((W - w) // 2, (H - h) // 2))
             return cadre
         if self.type == "image":
             if self.img is None:
@@ -1026,7 +1039,8 @@ class Illustration:
                 vf = (f"{filtre_couleur(self.fichier)},{VERS_RGB},fps={FPS},setsar=1,split[a][b];"
                       f"[a]scale={W // 8}:{H // 8}:force_original_aspect_ratio=increase,crop={W // 8}:{H // 8},"
                       f"gblur=sigma=5,scale={W}:{H},format=rgb24,colorchannelmixer=rr=0.55:gg=0.55:bb=0.55[fond];"
-                      f"[b]scale={W}:-2[av];[fond][av]overlay=(W-w)/2:(H-h)/2")
+                      f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2[av];"
+                      f"[fond][av]overlay=(W-w)/2:(H-h)/2")
                 args = ["-filter_complex", vf]
             else:
                 vw, vh = dimensions_media(self.fichier) or (W, H)
