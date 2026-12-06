@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.7.2 — 2026-12-06
+- **Image naturelle** : plus aucun filtre de couleur par défaut (nouvel étalonnage « aucun », choisi par défaut ; « chaud », « contrasté »… restent au choix).
+- Vidéos HDR d'iPhone (HLG) : l'exposition d'origine est gardée, seules les couleurs sont converties pour l'écran standard. La conversion de la 1.7.0 éclaircissait trop (blancs brûlés, peau orangée). Le tone mapping n'est plus utilisé que pour le HDR10 (PQ).
+
 ## 1.7.1 — 2026-12-06
 - Illustrations plus hautes que l'écran (enregistrements d'écran de téléphone) : montrées **en entier** sur fond flou, sans être coupées en haut et en bas — en automatique comme en « Image entière ». Avant, « Image entière » se calait sur la largeur et le haut et le bas dépassaient.
 - Recadrer une illustration : dézoomer sous ×1 la remontre en entier ; zoomer une image entière la passe en plein écran.

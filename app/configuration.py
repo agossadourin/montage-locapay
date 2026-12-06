@@ -26,7 +26,7 @@ class ProfilStyle:
     mot_cle: bool = True
     casse: str = "normale"
     animation: str = "pop"
-    style_etalonnage: str = "chaud"
+    style_etalonnage: str = "aucun"
     pause_max: float = 0.45
     duree_plan_max: float = 2.4
     zoom: float = 1.15

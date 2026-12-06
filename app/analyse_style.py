@@ -366,7 +366,7 @@ def _bornes(d):
         d["casse"] = "normale"
     if d.get("animation") not in ("pop", "fondu", "aucune"):
         d["animation"] = "pop"
-    if d.get("style_etalonnage") not in ("naturel", "chaud", "contrasté", "froid", "désaturé"):
+    if d.get("style_etalonnage") not in ("aucun", "naturel", "chaud", "contrasté", "froid", "désaturé"):
         d["style_etalonnage"] = "naturel"
     for k in ("mot_cle", "ecran_fin"):
         d[k] = bool(d.get(k, True))

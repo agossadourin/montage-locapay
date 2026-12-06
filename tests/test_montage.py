@@ -956,8 +956,14 @@ def test_couleurs_identiques_a_l_export(tmp_path, hdr):
     im = np.frombuffer(brut, np.uint8).reshape(M.H, M.W, 3).astype(int)
     for (y, attendu) in ((int(M.H * 0.18), vert), (int(M.H * 0.80), peau)):
         obtenu = im[y - 20:y + 20, M.W // 2 - 20:M.W // 2 + 20].reshape(-1, 3).mean(axis=0)
-        # HDR → SDR : la courbe de conversion adoucit un peu ; avant correction, l'écart dépassait 50
-        assert max(abs(obtenu - np.array(attendu))) < (22 if hdr else 9), (hdr, attendu, obtenu.round())
+        if not hdr:
+            assert max(abs(obtenu - np.array(attendu))) < 9, (attendu, obtenu.round())
+        else:   # HLG : exposition gardée (rien de brûlé), teinte et saturation préservées
+            ordre = np.argsort(attendu)
+            assert list(np.argsort(obtenu)) == list(ordre), (attendu, obtenu.round())
+            assert obtenu.max() <= max(attendu) + 6, (attendu, obtenu.round())
+            sat = lambda c: (max(c) - min(c)) / max(1, max(c))
+            assert sat(obtenu) > 0.6 * sat(attendu), (attendu, obtenu.round())
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg absent")

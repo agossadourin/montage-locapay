@@ -44,7 +44,7 @@ class Reglages:
     mot_cle: bool = True                  # un mot clé en GRAS CAPITALES par groupe
     casse: str = "normale"                # casse des autres mots : normale / majuscules / minuscules
     animation: str = "pop"                # apparition des mots : pop / fondu / aucune
-    style_etalonnage: str = "chaud"       # naturel / chaud / contrasté / froid / désaturé
+    style_etalonnage: str = "aucun"       # aucun (image d'origine) / naturel / chaud / contrasté / froid / désaturé
     ecran_fin: bool = True
     # --- illustrations (B-roll) : [{"deb", "fin" (temps source), "fichier", "type": image|video}]
     illustrations: list = field(default_factory=list)
@@ -56,6 +56,7 @@ class Reglages:
 
 
 ETALONNAGES = {      # {rgb} : endroit où l'image passe de YUV (BT.709) en RGB, sans erreur de couleur
+    "aucun": "{rgb}",                                      # image d'origine, sans filtre
     "naturel": "eq=contrast=1.03:saturation=1.03,{rgb}",
     "chaud": "eq=contrast=1.06:saturation=1.08:gamma=0.98,{rgb},colorbalance=rs=0.03:bs=-0.03:rm=0.02:bm=-0.02",
     "contrasté": "eq=contrast=1.15:saturation=1.12:gamma=0.96,{rgb}",
@@ -102,8 +103,14 @@ def infos_couleur(fichier):
 def filtre_couleur(fichier):
     """Début de chaîne -vf : la vidéo en YUV BT.709 « TV » 8 bits, HDR converti en SDR."""
     d = infos_couleur(fichier)
-    if d.get("color_transfer") in _HDR and _a_le_filtre("zscale"):
-        return ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:desat=0,"
+    if d.get("color_transfer") == "arib-std-b67":
+        # HLG (iPhone, la plupart des téléphones) : la courbe HLG est faite pour rester lisible en SDR. On garde
+        # l'exposition telle quelle et on convertit seulement les couleurs BT.2020 → BT.709 : rendu naturel,
+        # sans éclaircir ni brûler les blancs (un vrai tone mapping surexposait la peau et les vêtements clairs).
+        return "colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:irange=tv:range=tv:format=yuv420p"
+    if d.get("color_transfer") == "smpte2084" and _a_le_filtre("zscale"):
+        # PQ / HDR10 (certains Samsung) : le signal n'est pas lisible tel quel, tone mapping doux
+        return ("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
                 "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
     espace = d.get("color_space") or ""
     if espace in ("bt709",):

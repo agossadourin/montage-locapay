@@ -440,7 +440,7 @@ function dimensionner() {
   $("scene").style.width = SW + "px"; $("scene").style.height = SH + "px";
 }
 function filtre() {
-  const e = R().etalonnage === false ? "" : (R().style_etalonnage || "chaud");
+  const e = R().etalonnage === false ? "" : (R().style_etalonnage || "aucun");
   return { naturel: "contrast(1.03) saturate(1.03)", chaud: "contrast(1.06) saturate(1.08) sepia(.06)", "contrasté": "contrast(1.15) saturate(1.12)",
            froid: "contrast(1.05) hue-rotate(-6deg) saturate(.98)", "désaturé": "contrast(1.08) saturate(.72)" }[e] || "";
 }
