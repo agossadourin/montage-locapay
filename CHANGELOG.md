@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.7.3 — 2026-12-07
+- **Image plus nette** : une source plus grande que la sortie (4K d'iPhone) est lue à 1,5× la taille de sortie, puis réduite au cadrage (Lanczos) : les zooms (punch-in, zoom lent) n'agrandissent plus une image déjà réduite. Netteté mesurée +45 à 50 %.
+- **Moins de grain et de « pâtés »** : encodage x264 plus soigné (preset fast, CRF 16, aq-mode 3 qui préserve les zones sombres).
+
 ## 1.7.2 — 2026-12-06
 - **Image naturelle** : plus aucun filtre de couleur par défaut (nouvel étalonnage « aucun », choisi par défaut ; « chaud », « contrasté »… restent au choix).
 - Vidéos HDR d'iPhone (HLG) : l'exposition d'origine est gardée, seules les couleurs sont converties pour l'écran standard. La conversion de la 1.7.0 éclaircissait trop (blancs brûlés, peau orangée). Le tone mapping n'est plus utilisé que pour le HDR10 (PQ).

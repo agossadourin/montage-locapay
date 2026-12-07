@@ -70,6 +70,9 @@ ETALONNAGES = {      # {rgb} : endroit où l'image passe de YUV (BT.709) en RGB,
 # converties en SDR), passée en RGB avec la bonne matrice, puis réencodée en BT.709 balisé : les couleurs de
 # l'export sont celles de l'aperçu, dans QuickTime comme sur les réseaux.
 VERS_RGB = "scale=in_color_matrix=bt709:in_range=tv,format=rgb24"
+SUR_ECHANTILLONNAGE = 1.5
+# Encodage final : qualité visuelle élevée ; aq-mode 3 garde le détail dans les zones sombres (pas de « pâtés »)
+QUALITE_X264 = ["-preset", "fast", "-crf", "16", "-x264-params", "aq-mode=3"]
 VERS_YUV = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
 BALISES_COULEUR = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 _HDR = ("smpte2084", "arib-std-b67")
@@ -846,7 +849,7 @@ def premontage(morceaux, sortie, rappel=None):
                        f"fps={FPS},setsar=1,format=yuv420p",
                 "-af", f"aresample={SR},aformat=channel_layouts=stereo",
                 "-map", "0:v:0", "-map", "0:a:0" if son else "1:a:0",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", *BALISES_COULEUR,
+                "-c:v", "libx264", "-preset", "fast", "-crf", "15", *BALISES_COULEUR,
                 "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", part]
         subprocess.run(cmd, check=True)
         parties.append(part)
@@ -1107,8 +1110,11 @@ def monter(video, plan, R: Reglages, sortie, musique=None, progression=True, rap
     # lecture de la source, déjà redressée, mise à l'échelle « cover » et étalonnée
     sw, sh = _taille_affichee(video)
     s = max(W / sw, H / sh)
-    SW, SH = int(math.ceil(sw * s / 2) * 2), int(math.ceil(sh * s / 2) * 2)
-    vf = f"{filtre_couleur(video)},fps={FPS},scale={SW}:{SH}:flags=bicubic,"
+    # Sur-échantillonnage : une source plus grande que la sortie (4K d'iPhone…) est lue à 1,5× la taille de sortie,
+    # pour que les zooms (punch-in, zoom lent) réduisent l'image au lieu de l'agrandir : image nette.
+    Q = min(SUR_ECHANTILLONNAGE, max(1.0, 1.0 / s))
+    SW, SH = int(math.ceil(sw * s * Q / 2) * 2), int(math.ceil(sh * s * Q / 2) * 2)
+    vf = f"{filtre_couleur(video)},fps={FPS},scale={SW}:{SH}:flags=lanczos,"
     if R.etalonnage and R.style_etalonnage in ETALONNAGES:
         vf += ETALONNAGES[R.style_etalonnage].replace("{rgb}", VERS_RGB)
     else:
@@ -1125,9 +1131,10 @@ def monter(video, plan, R: Reglages, sortie, musique=None, progression=True, rap
         """Fenêtre W×H/z centrée sur (cx, cy) du plan — le recadrage fait dans l'aperçu de l'éditeur."""
         z = zoom_effectif(p, st) if z is None else z
         cx, cy = centre or (float(p.get("cx", 0.5)), float(p.get("cy", 0.5)))
-        cw, ch = W / z, H / z
+        cw, ch = W * Q / z, H * Q / z
         x0 = min(max(SW * cx - cw / 2, 0), SW - cw); y0 = min(max(SH * cy - ch / 2, 0), SH - ch)
-        return img.resize((W, H), Image.BICUBIC, box=(x0, y0, x0 + cw, y0 + ch)).convert("RGBA")
+        filtre = Image.LANCZOS if cw > W * 1.01 else Image.BICUBIC      # réduction : Lanczos (net)
+        return img.resize((W, H), filtre, box=(x0, y0, x0 + cw, y0 + ch)).convert("RGBA")
 
     d_tr = max(0.08, float(getattr(R, "duree_transition", 0.25) or 0.25))
     duree_src = duree_video(video)
@@ -1145,7 +1152,7 @@ def monter(video, plan, R: Reglages, sortie, musique=None, progression=True, rap
     tmp_v = sortie + ".video.mp4"
     ecrivain = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
                                  "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", VERS_YUV, "-c:v", "libx264",
-                                 "-preset", "veryfast", "-crf", "18", *BALISES_COULEUR, tmp_v], stdin=subprocess.PIPE)
+                                 *QUALITE_X264, *BALISES_COULEUR, tmp_v], stdin=subprocess.PIPE)
     nb = int(round(total * FPS)); j = 0
     for n in range(nb):
         ot = n / FPS
