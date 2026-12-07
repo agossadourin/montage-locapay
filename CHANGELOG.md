@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 1.8.0 — 2026-12-07
+- **Post TikTok prêt à coller** : à la fin de l'export, Raccord rédige la description de la publication à partir de ce qui est dit dans la vidéo montée — accroche, 1 à 3 phrases, appel à l'action, 4 à 6 hashtags (marque, sujet, lieu, #pourtoi) et crédits de licence s'il y en a. Rédigé par l'IA locale (Ollama) si elle est installée, sinon par des règles simples. Modifiable, bouton « Copier le post », bouton « Réécrire » ; aussi enregistré à côté de la vidéo (`…_tiktok.txt`).
+
 ## 1.7.3 — 2026-12-07
 - **Image plus nette** : une source plus grande que la sortie (4K d'iPhone) est lue à 1,5× la taille de sortie, puis réduite au cadrage (Lanczos) : les zooms (punch-in, zoom lent) n'agrandissent plus une image déjà réduite. Netteté mesurée +45 à 50 %.
 - **Moins de grain et de « pâtés »** : encodage x264 plus soigné (preset fast, CRF 16, aq-mode 3 qui préserve les zones sombres).

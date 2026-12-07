@@ -23,6 +23,7 @@ import illustrations as I
 import montage_auto as M
 import musique as MU
 import projet as P
+import publication as PUB
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 import chemins
@@ -265,17 +266,34 @@ def ajouter_routes(api: FastAPI, racines):
         base = os.path.basename(chemin)[:-len(".projet.json")]
         sortie = os.path.join(SORTIES, f"{base}_edit_{time.strftime('%Y%m%d-%H%M%S')}.mp4")
         def rendu(rappel):
-            P.rendre(proj, sortie, rappel=lambda x: rappel(x, "Montage…"))
+            P.rendre(proj, sortie, rappel=lambda x: rappel(0.97 * x, "Montage…"))
             credits = [(proj.get("musique") or {}).get("credit")]
             credits += [it.get("credit_licence") for it in proj.get("illustrations", []) if it.get("fichier")]
             credit = "\n".join(dict.fromkeys(c for c in credits if c))       # sans doublons, dans l'ordre
             if credit:        # licences « BY » : crédits à mettre dans la description de la publication
                 with open(os.path.splitext(sortie)[0] + "_credits.txt", "w", encoding="utf-8") as f:
                     f.write(credit + "\n")
-            return {"credit": credit}
+            rappel(0.98, "Rédaction du post TikTok…")
+            post = PUB.post_tiktok(proj)
+            PUB.enregistrer(post, sortie)
+            return {"credit": credit, "post": post}
         job = lancer_travail(rendu)
         _travaux[job]["sortie"] = sortie
         return {"job": job}
+
+    @api.post("/editeur/api/post")
+    async def post(p: str, req: Request):
+        """Rédige (ou rédige à nouveau) le post TikTok de la vidéo exportée."""
+        _projet_path(p, racines)
+        d = await req.json()
+        proj, sortie = d.get("projet") or {}, d.get("sortie") or ""
+        def rediger(rappel):
+            rappel(0.2, "Rédaction du post TikTok…")
+            pst = PUB.post_tiktok(proj)
+            if sortie and _autorise(sortie, racines):
+                PUB.enregistrer(pst, sortie)
+            return pst
+        return {"job": lancer_travail(rediger)}
 
     @api.get("/editeur/api/etat")
     def etat(job: str):

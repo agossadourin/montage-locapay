@@ -1024,3 +1024,51 @@ def test_illustration_plus_haute_que_l_ecran_montree_en_entier(tmp_path, cadrage
     vert = np.where((col[:, 1] > 90) & (col[:, 0] < 60))[0]
     assert len(rouge) > 40 and len(vert) > 40, (len(rouge), len(vert))   # les deux bandes sont visibles
     assert rouge.min() < 10 and vert.max() > M.H - 10                       # tenue par la hauteur
+
+
+def _projet_post():
+    return {"clips": [{"id": "a", "a": 0.0, "b": 10.0}, {"id": "b", "a": 20.0, "b": 30.0}],
+            "sous_titres": [
+                {"deb": 0.5, "fin": 3, "mots": [{"w": w, "t": 0.5 + i * 0.3} for i, w in enumerate(
+                    "Salut les amis, c 'est Locapay .".split())]},
+                {"deb": 4, "fin": 9, "mots": [{"w": w, "t": 4 + i * 0.3} for i, w in enumerate(
+                    "Payer son loyer à Cotonou devient simple avec le téléphone .".split())]},
+                {"deb": 12, "fin": 18, "mots": [{"w": "coupé", "t": 12.0}]},          # hors des plans gardés
+                {"deb": 21, "fin": 25, "mots": [{"w": w, "t": 21 + i * 0.3} for i, w in enumerate(
+                    "Le propriétaire reçoit son argent sans démarcheurs . Alors qu 'attendez -vous ?".split())]}],
+            "musique": {"credit": "Musique : Morceau — Artiste (CC BY 4.0)"}, "illustrations": []}
+
+
+def test_post_tiktok_regles():
+    import publication as PUB
+    proj = _projet_post()
+    t = PUB.texte_video(proj)
+    assert "coupé" not in t and "c'est Locapay" in t and "qu'attendez-vous ?" in t
+    cfg = {"identite": {"nom": "Locapay"}, "vocabulaire": "Locapay, loyer, propriétaire, Cotonou",
+           "illustrations": {"contexte": "Bénin, Cotonou"}, "ia": {}, "cles": {}}
+    p = PUB.post_tiktok(proj, cfg)
+    assert p["par"] == "règles" and p["accroche"].startswith("Payer son loyer")       # la salutation est sautée
+    assert p["hashtags"][0] == "#Locapay" and "#pourtoi" in p["hashtags"] and "#Cotonou" in p["hashtags"]
+    assert 4 <= len(p["hashtags"]) <= 7 and all(" " not in h for h in p["hashtags"])
+    assert p["texte"].endswith("Crédits : Musique : Morceau — Artiste (CC BY 4.0)") and len(p["texte"]) <= 4000
+
+
+def test_post_tiktok_ia_et_reponse_imparfaite(tmp_path):
+    import publication as PUB
+    cfg = {"identite": {"nom": "Locapay"}, "ia": {"fournisseur": "ollama"}, "cles": {}, "illustrations": {}}
+    vu = {}
+
+    def ia(conf, consigne):
+        vu["consigne"] = consigne
+        return {"accroche": "« Ton loyer payé en 1 clic ? »", "description": "Fini les déplacements.",
+                "appel": "Abonne-toi 🔔", "hashtags": ["#Locapay", "location meublée", "Bénin", "#pourtoi", "", 3]}
+    p = PUB.post_tiktok(_projet_post(), cfg, demander=ia)
+    assert "Payer son loyer à Cotonou" in vu["consigne"] and "coupé" not in vu["consigne"]
+    assert p["accroche"] == "Ton loyer payé en 1 clic ?" and p["par"].startswith("Ollama")
+    assert p["hashtags"] == ["#Locapay", "#LocationMeublee", "#Benin", "#pourtoi"]
+    assert p["texte"].startswith("Ton loyer payé en 1 clic ?\n\nFini les déplacements.\n\nAbonne-toi 🔔\n\n#Locapay")
+    # IA en panne : on retombe sur les règles, sans erreur
+    p2 = PUB.post_tiktok(_projet_post(), cfg, demander=lambda *a: (_ for _ in ()).throw(RuntimeError("panne")))
+    assert p2["par"] == "règles" and p2["texte"]
+    chemin = PUB.enregistrer(p2, str(tmp_path / "video.mp4"))
+    assert chemin.endswith("video_tiktok.txt") and open(chemin, encoding="utf-8").read().startswith(p2["accroche"])

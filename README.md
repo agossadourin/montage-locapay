@@ -30,6 +30,10 @@ L'installateur met en place ffmpeg (Homebrew), Python (uv), les bibliothèques, 
 
 > Le dépôt est privé : pour le `git clone`, connectez-vous une fois avec `brew install gh && gh auth login`, ou utilisez GitHub Desktop.
 
+## Post TikTok
+
+À la fin de chaque export, la fenêtre « Vidéo exportée » propose la description de la publication, prête à copier-coller dans TikTok : accroche, résumé, appel à l'action et hashtags, rédigés d'après ce qui est dit dans la vidéo (IA locale Ollama si installée). « Réécrire » en propose une autre ; le texte est aussi enregistré à côté de la vidéo (`…_tiktok.txt`).
+
 ## Installation sur Windows 10 / 11
 
 1. Récupérez **`Raccord-Setup-<version>.exe`** (GitHub › Actions › workflow *windows* › artefact *Raccord-Setup*).
