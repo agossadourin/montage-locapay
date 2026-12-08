@@ -1072,3 +1072,91 @@ def test_post_tiktok_ia_et_reponse_imparfaite(tmp_path):
     assert p2["par"] == "règles" and p2["texte"]
     chemin = PUB.enregistrer(p2, str(tmp_path / "video.mp4"))
     assert chemin.endswith("video_tiktok.txt") and open(chemin, encoding="utf-8").read().startswith(p2["accroche"])
+
+
+class _FauxElevenLabs:
+    """Imite l'API : renvoie la voix « transformée » (volume réduit) en MP3, avec un léger retard au début."""
+    def __init__(self, statut=200):
+        self.appels, self.statut = [], statut
+
+    def post(self, url, params=None, headers=None, data=None, files=None):
+        import io, wave
+        import numpy as np
+        self.appels.append({"url": url, "params": params, "data": data})
+        rep = type("R", (), {})()
+        rep.status_code, rep.text = self.statut, "erreur"
+        rep.json = lambda: {"detail": {"status": "invalid_api_key", "message": "Invalid API key"}}
+        if self.statut != 200:
+            return rep
+        nom, octets, _ = files["audio"]
+        with wave.open(io.BytesIO(octets)) as w:
+            x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32767
+        y = np.concatenate([np.zeros(int(0.07 * 44100), np.float32), 0.5 * x])          # retard de 70 ms
+        import voix as VX
+        rep.content = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "wav", "-i", "-", "-f", "mp3", "-"],
+                                     input=VX.en_wav(y), capture_output=True).stdout
+        return rep
+
+
+def test_voix_elevenlabs_passages_recalage_et_export(tmp_path):
+    import numpy as np
+    import voix as VX
+    src = tmp_path / "face.mp4"            # 12 s : « paroles » (bips) à 1-2 s, 4-5 s, 9-10 s
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x568:r=30:d=12",
+                    "-f", "lavfi", "-i", "sine=frequency=330:duration=12,volume='if(between(t,1,2)+between(t,4,5)+between(t,9,10),1,0)':eval=frame",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", str(src)], check=True)
+    proj = {"video": str(src), "duree_source": 12.0,
+            "clips": [{"id": "a", "a": 0.8, "b": 2.4}, {"id": "b", "a": 2.4, "b": 5.3}, {"id": "c", "a": 8.8, "b": 10.4}]}
+    assert VX.plages(proj, 12.0) == [[0.65, 5.45], [8.65, 10.55]]
+    assert all(sum(b - a for a, b in m) <= VX.MORCEAU_MAX + 1e-6 for m in VX.morceaux([[0, 100], [120, 700]]))
+    faux = _FauxElevenLabs()
+    v = VX.refaire_voix(proj, "voix123", "cle", str(tmp_path / ".voix"), energie=1.0, nettoyer=True, client=faux)
+    appel = faux.appels[0]
+    assert appel["url"].endswith("/speech-to-speech/voix123") and appel["data"]["model_id"] == VX.MODELE_STS
+    assert appel["data"]["remove_background_noise"] == "true"
+    assert json.loads(appel["data"]["voice_settings"])["style"] == 0.4
+    y = VX.lire_audio(v["fichier"])
+    assert abs(len(y) / VX.SR - 12.0) < 0.05
+    env = lambda a, b: float(np.abs(y[int(a * VX.SR):int(b * VX.SR)]).mean())
+    assert env(1.1, 1.9) > 0.02 and env(4.1, 4.9) > 0.02 and env(9.1, 9.9) > 0.02      # paroles aux bons endroits
+    assert env(6.0, 8.5) < 0.002 and env(2.1, 3.9) < 0.004                              # rien hors des paroles
+    # recalage : le début du bip retombe à 1 s (le retard de 70 ms est compensé)
+    debut = int(np.argmax(np.abs(y[int(0.7 * VX.SR):]) > 0.02)) / VX.SR + 0.7
+    assert abs(debut - 1.0) < 0.03, debut
+    # export : la voix refaite remplace le son d'origine
+    import projet as P
+    proj.update({"sous_titres": [], "ecrans": [], "illustrations": [], "reglages": {"ecran_fin": False, "logo_en_coin": False,
+                 "effets_sonores": "aucun"}, "voix": dict(v)})
+    _, R = P.vers_plan(proj)
+    assert R.fichier_voix == v["fichier"]
+    proj["voix"]["actif"] = False
+    assert P.vers_plan(proj)[1].fichier_voix == ""
+    # clé refusée : message clair
+    with pytest.raises(VX.ErreurVoix, match="Clé ElevenLabs refusée"):
+        VX.refaire_voix(proj, "voix123", "mauvaise", str(tmp_path), client=_FauxElevenLabs(401))
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg absent")
+def test_export_avec_voix_refaite(tmp_path):
+    """À l'export, le son vient du fichier de voix refaite (calé sur la source), plus de la vidéo."""
+    import numpy as np
+    src, voix = tmp_path / "v.mp4", tmp_path / "voix.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x568:r=30:d=4",
+                    "-f", "lavfi", "-i", "sine=frequency=330:duration=4", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-c:a", "aac", "-shortest", str(src)], check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=4", str(voix)],
+                   check=True)
+    R = M.Reglages(etalonnage=False, duree_fin=0.3, logo_en_coin=False, ecran_fin=False, effets_sonores="aucun",
+                   fichier_voix=str(voix), police_serif=os.path.join(RACINE, "app", "polices", "serif.ttf"),
+                   police_grasse=os.path.join(RACINE, "app", "polices", "gras.ttf"))
+    plan = M.construire_plan([{"w": "x", "s": 0.1, "e": 3.9}], 4.0, R)
+    plan["groupes"] = []
+    plan["plans"] = [{"a": 0.0, "b": 3.5, "o": 0.0, "zoom": 1.0}]
+    plan["corps"] = plan["total"] = 3.5
+    out = tmp_path / "o.mp4"
+    M.monter(str(src), plan, R, str(out), progression=False)
+    brut = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "1", "-t", "1", "-i", str(out), "-ac", "1", "-ar", "8000",
+                           "-f", "f32le", "-"], capture_output=True).stdout
+    x = np.frombuffer(brut, np.float32)
+    f = np.fft.rfftfreq(len(x), 1 / 8000)[int(np.argmax(np.abs(np.fft.rfft(x))))]
+    assert abs(f - 880) < 15, f

@@ -30,6 +30,10 @@ L'installateur met en place ffmpeg (Homebrew), Python (uv), les bibliothèques, 
 
 > Le dépôt est privé : pour le `git clone`, connectez-vous une fois avec `brew install gh && gh auth login`, ou utilisez GitHub Desktop.
 
+## Voix (ElevenLabs)
+
+Bouton « Voix » de l'éditeur : collez votre clé API ElevenLabs (elevenlabs.io › Profil › Clés API), choisissez une voix (« Cloner ma voix » crée la vôtre, formule Starter), réglez l'énergie et générez. Seuls les passages gardés au montage sont envoyés ; la nouvelle voix garde le rythme d'origine (lèvres synchronisées) et remplace le son à l'aperçu et à l'export. La formule gratuite (10 000 crédits/mois ≈ 10 min) n'autorise pas l'usage commercial.
+
 ## Post TikTok
 
 À la fin de chaque export, la fenêtre « Vidéo exportée » propose la description de la publication, prête à copier-coller dans TikTok : accroche, résumé, appel à l'action et hashtags, rédigés d'après ce qui est dit dans la vidéo (IA locale Ollama si installée). « Réécrire » en propose une autre ; le texte est aussi enregistré à côté de la vidéo (`…_tiktok.txt`).

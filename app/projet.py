@@ -83,6 +83,9 @@ def vers_plan(proj):
     mus = proj.get("musique") or {}
     R.volume_musique = float(mus.get("volume", R.volume_musique))
     R.decalage_musique = float(mus.get("decalage", 0.0))
+    vx = proj.get("voix") or {}
+    if vx.get("actif") and vx.get("fichier") and os.path.exists(vx["fichier"]):
+        R.fichier_voix = vx["fichier"]                      # voix refaite avec ElevenLabs
 
     plans, o = [], 0.0
     for c in proj["clips"]:

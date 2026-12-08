@@ -180,6 +180,10 @@ header .actions .sep{width:1px;height:20px;background:var(--ligne-forte);margin:
 #modal .boite{background:var(--panneau);border:1px solid var(--ligne-forte);border-radius:14px;padding:24px;width:440px;max-height:88vh;overflow:auto;
   box-shadow:0 30px 80px -20px rgba(0,0,0,.7)}
 #modal h3{margin:0 0 12px;font-size:16px;font-weight:650}
+#modal label{display:block;color:var(--doux);font-size:12px;font-weight:500;margin:14px 0 6px}
+#modal label.case{display:flex;align-items:center;gap:8px;color:var(--texte, inherit);font-size:13px;margin:10px 0}
+#modal .rangee{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#modal select,#modal input[type=password]{box-sizing:border-box}
 #modal progress{margin:8px 0 4px}
 .depot-style{border:1.5px dashed rgba(255,255,255,.22);border-radius:12px;padding:26px;text-align:center;cursor:pointer;color:var(--doux);margin:14px 0}
 .depot-style:hover{border-color:var(--accent);color:var(--texte)}
@@ -241,6 +245,7 @@ header .actions .sep{width:1px;height:20px;background:var(--ligne-forte);margin:
     <div class="actions">
       <a class="btn fantome" href="/visuels" title="Posts et stories dans votre charte"><i data-i="image"></i>Visuels</a>
       <a class="btn fantome" href="/?parametres=1" title="Identité visuelle, style, clés API"><i data-i="reglages"></i>Paramètres</a>
+      <button id="b-voix" class="fantome" title="Refaire la voix avec ElevenLabs : plus nette, plus dynamique, synchronisée avec les lèvres"><i data-i="micro"></i><span id="b-voix-txt">Voix</span></button>
       <button id="b-style" class="fantome" title="Charger une vidéo dont vous aimez le montage : son style est copié sur votre vidéo"><i data-i="style"></i>Copier un style</button>
       <span class="sep"></span>
       <button id="b-auto"><i data-i="magie"></i>Montage automatique</button>
@@ -314,6 +319,7 @@ const SYS = navigator.userAgent.includes("Windows") ? { lecteur: "le lecteur vid
 "use strict";
 const $ = (id) => document.getElementById(id);
 const ICONES = {
+  micro: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
   recadrer: '<path d="M6 2.5V16a2 2 0 0 0 2 2h13.5"/><path d="M18 21.5V8a2 2 0 0 0-2-2H2.5"/>',
   retour: '<path d="M15 18l-6-6 6-6"/>',
   reglages: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -426,7 +432,7 @@ function memoriser() { histo.push(JSON.stringify(proj)); if (histo.length > 80) 
 function annuler() { if (!histo.length) return; futur.push(JSON.stringify(proj)); proj = JSON.parse(histo.pop()); apresModif(false); }
 function retablir() { if (!futur.length) return; histo.push(JSON.stringify(proj)); proj = JSON.parse(futur.pop()); apresModif(false); }
 function apresModif(sauver = true) {
-  t = clamp(t, 0, total() - 0.001);
+  t = clamp(t, 0, total() - 0.001); chargerVoix();
   dessinerTimeline(); inspecter(); rendreScene(true);
   if (sauver !== false) { $("statut").textContent = "Modifications…"; clearTimeout(minuteurSauve); minuteurSauve = setTimeout(sauvegarder, 700); }
 }
@@ -710,6 +716,7 @@ function boucle(ts) {
   if (s2.dataset.sortant === "1" && t >= sortantJusqua) { s2.pause(); s2.dataset.sortant = ""; s2.dataset.clip = ""; }
   const pos2 = t < corps() ? versSource(t) : null; if (pos2) preparer(pos2.c.k);
   if (proj.musique && aMus.src) { const mt = (proj.musique.decalage || 0) + t; if (Math.abs(aMus.currentTime - mt) > 0.3) aMus.currentTime = mt; aMus.volume = clamp(proj.musique.volume ?? 0.18, 0, 1); }
+  synchroVoix(false);
   if (t >= total()) { arreter(); t = 0; rendreScene(true); return; }
   rendreScene(false);
   suivreTete();
@@ -722,9 +729,10 @@ function jouer() {
   rendreScene(true);
   if (t < corps()) { const m = vA(); m.muted = false; vB().muted = true; m.play().catch(() => {}); const o = vB(); if (o.dataset.sortant === "1") o.play().catch(() => {}); }
   if (proj.musique && aMus.src) { aMus.currentTime = (proj.musique.decalage || 0) + t; aMus.play().catch(() => {}); }
+  synchroVoix(true);
   dernier = performance.now(); requestAnimationFrame(boucle);
 }
-function arreter() { lecture = false; $("b-lecture").innerHTML = icone("lire"); lect.forEach(x => x.pause()); aMus.pause(); const iv = $("c-ill").querySelector("video"); if (iv) iv.pause(); }
+function arreter() { lecture = false; $("b-lecture").innerHTML = icone("lire"); lect.forEach(x => x.pause()); aMus.pause(); aVoix.pause(); const iv = $("c-ill").querySelector("video"); if (iv) iv.pause(); }
 function allerA(x) { t = clamp(x, 0, total() - 0.001); rendreScene(true); suivreTete(); if (recadrage) majRecadrage(); }
 function suivreTete() { const d = $("defile"), x = t * pxs; if (x < d.scrollLeft + 20 || x > d.scrollLeft + d.clientWidth - 40) d.scrollLeft = Math.max(0, x - d.clientWidth / 3); }
 
@@ -1419,6 +1427,95 @@ $("b-annuler").onclick = annuler; $("b-retablir").onclick = retablir;
 $("b-add-st").onclick = ajouterSousTitre; $("b-add-ecran").onclick = ajouterEcran;
 $("b-add-ill").onclick = () => choisirFichier("ill", "image/*,video/*");
 $("b-gen-ill").onclick = ajouterImageIA;
+
+// ---------- Voix refaite avec ElevenLabs (Voice Changer) : même texte et même rythme, voix plus nette ou plus dynamique
+const aVoix = new Audio(); aVoix.preload = "auto";
+const voixActive = () => !!(proj && proj.voix && proj.voix.actif && proj.voix.fichier);
+function chargerVoix() {
+  if (proj && proj.voix && proj.voix.fichier) { const u = media(proj.voix.fichier); if (aVoix.dataset.f !== proj.voix.fichier) { aVoix.src = u; aVoix.dataset.f = proj.voix.fichier; } }
+  else if (aVoix.dataset.f) { aVoix.removeAttribute("src"); aVoix.dataset.f = ""; }
+  $("b-voix-txt").textContent = voixActive() ? "Voix ✓" : "Voix";
+  if (!voixActive()) aVoix.pause();
+}
+function synchroVoix(depart) {          // le fichier de voix suit le temps de la source affichée
+  if (!voixActive()) return;
+  lect.forEach(x => x.muted = true);
+  const pv = t < corps() ? versSource(t) : null;
+  if (!pv) { aVoix.pause(); return; }
+  if (depart || Math.abs(aVoix.currentTime - pv.s) > 0.12) aVoix.currentTime = pv.s;
+  if (aVoix.paused) aVoix.play().catch(() => {});
+}
+function voixAJour() {                  // les plans gardés sont-ils tous couverts par la voix générée ?
+  const pl = (proj.voix && proj.voix.plages) || [];
+  return (proj.clips || []).every(c => pl.some(([a, b]) => c.a >= a - 0.02 && c.b <= b + 0.02));
+}
+function minutesParole() {
+  const zs = (proj.clips || []).map(c => [c.a, c.b]).sort((x, y) => x[0] - y[0]), m = [];
+  for (const [a, b] of zs) { if (m.length && a <= m[m.length - 1][1] + 0.3) m[m.length - 1][1] = Math.max(m[m.length - 1][1], b); else m.push([a, b]); }
+  return m.reduce((s, [a, b]) => s + b - a, 0) / 60;
+}
+const esc = (x) => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function ouvrirVoix() {
+  arreter();
+  const boite = $("modal-boite"); $("modal").style.display = "flex"; boite.style.width = "min(560px, 94vw)";
+  boite.innerHTML = `<h3>🎙️ Refaire la voix (ElevenLabs)</h3><p class="aide">Connexion à ElevenLabs…</p>`;
+  rendreVoix(await (await fetch("/editeur/api/voix/etat")).json());
+}
+function rendreVoix(et, message = "") {
+  const boite = $("modal-boite"), fermer = () => { $("modal").style.display = "none"; };
+  const intro = `<p class="aide">ElevenLabs transforme votre voix enregistrée : même texte, même rythme — les lèvres restent synchronisées — avec une voix plus nette et, si vous le voulez, plus dynamique. Seuls les passages gardés au montage sont envoyés.</p>`;
+  if (!et.cle || (et.erreur && !(et.voix || []).length)) {
+    boite.innerHTML = `<h3>🎙️ Refaire la voix (ElevenLabs)</h3>${intro}
+      ${et.erreur ? `<p class="aide" style="color:#ff9b8a">⚠️ ${esc(et.erreur)}</p>` : ""}
+      <label>Clé API ElevenLabs</label><input id="vx-cle" type="password" placeholder="sk_…" style="width:100%">
+      <p class="aide">Sur elevenlabs.io : Profil › Clés API. La formule gratuite (10 000 crédits par mois, environ 10 minutes de voix) n'autorise pas l'usage commercial ; pour vos vidéos de marque et pour cloner votre voix, il faut la formule Starter.</p>
+      <div class="rangee"><button class="primaire" id="vx-ok">Enregistrer la clé</button><button id="vx-fermer" class="fantome" style="margin-left:auto">Fermer</button></div>`;
+    $("vx-fermer").onclick = fermer;
+    $("vx-ok").onclick = async () => { $("vx-ok").disabled = true; $("vx-ok").textContent = "Vérification…";
+      rendreVoix(await (await fetch("/editeur/api/voix/cle", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cle: $("vx-cle").value }) })).json()); };
+    return;
+  }
+  const v = proj.voix || {}, voix = et.voix || [];
+  const choisie = v.voice_id || (voix.find(x => x.categorie === "cloned") || voix[0] || {}).id;
+  const min = minutesParole();
+  boite.innerHTML = `<h3>🎙️ Refaire la voix (ElevenLabs)</h3>${intro}
+    <p class="aide">Formule ${esc((et.formule || "?").replace(/^./, c => c.toUpperCase()))} · ${(et.credits_restants ?? 0).toLocaleString("fr-FR")} crédits restants ce mois-ci</p>
+    <label>Voix</label>
+    <div class="rangee"><select id="vx-voix" style="flex:1">${voix.map(x => `<option value="${x.id}" ${x.id === choisie ? "selected" : ""}>${esc(x.nom)}${x.categorie === "cloned" ? " — votre voix clonée" : ""}</option>`).join("")}</select>
+      <button id="vx-cloner" title="Crée une copie de votre voix chez ElevenLabs à partir d'environ 1 min 30 de cette vidéo (formule Starter)">Cloner ma voix</button></div>
+    <label style="margin-top:10px">Énergie</label>
+    <input type="range" id="vx-energie" min="0" max="1" step="0.05" value="${v.energie ?? 0.5}" style="width:100%">
+    <div class="rangee aide" style="justify-content:space-between;margin-top:-4px"><span>Naturelle</span><span>Dynamique</span></div>
+    <label class="case" style="margin-top:8px"><input type="checkbox" id="vx-nettoyer" ${v.nettoyer === false ? "" : "checked"}> Retirer le bruit de fond</label>
+    <p class="aide">≈ ${min.toFixed(1).replace(".", ",")} min de parole gardée → ≈ ${Math.ceil(min * 1000).toLocaleString("fr-FR")} crédits.</p>
+    ${v.fichier ? `<p class="aide">${voixAJour() ? "✅ Nouvelle voix prête" : "⚠️ Le montage a changé depuis : régénérez pour couvrir les nouveaux passages"} (${esc(v.nom || "voix ElevenLabs")}, énergie ${Math.round((v.energie ?? 0.5) * 100)} %).</p>
+      <label class="case"><input type="checkbox" id="vx-actif" ${v.actif ? "checked" : ""}> Utiliser la nouvelle voix (aperçu et export)</label>` : ""}
+    <progress id="vx-prog" max="1" value="0" style="display:none"></progress><p class="aide" id="vx-txt">${esc(message)}</p>
+    <div class="rangee"><button class="primaire" id="vx-generer">${v.fichier ? "Régénérer la voix" : "Générer la voix"}</button><button id="vx-fermer" class="fantome" style="margin-left:auto">Fermer</button></div>`;
+  $("vx-fermer").onclick = fermer;
+  if ($("vx-actif")) $("vx-actif").onchange = () => { memoriser(); proj.voix.actif = $("vx-actif").checked; apresModif(); };
+  $("vx-cloner").onclick = async () => {
+    if (!confirm("Créer une copie de votre voix chez ElevenLabs à partir de cette vidéo ? (formule Starter nécessaire)")) return;
+    $("vx-prog").style.display = "block";
+    const r = await (await fetch("/editeur/api/voix/cloner?p=" + encodeURIComponent(CHEMIN), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projet: proj }) })).json();
+    const e = await suivreTravail(r.job, "Clonage…", $("vx-prog"), $("vx-txt"));
+    if (e.erreur) { $("vx-txt").textContent = "⚠️ " + e.erreur; return; }
+    const et2 = await (await fetch("/editeur/api/voix/etat")).json();
+    proj.voix = { ...(proj.voix || {}), voice_id: e.resultat.id };
+    rendreVoix(et2, "✅ Votre voix est clonée et sélectionnée.");
+  };
+  $("vx-generer").onclick = async () => {
+    const sel = $("vx-voix"), nom = (voix.find(x => x.id === sel.value) || {}).nom || "";
+    $("vx-generer").disabled = true; $("vx-prog").style.display = "block";
+    const r = await (await fetch("/editeur/api/voix/generer?p=" + encodeURIComponent(CHEMIN), { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projet: proj, voice_id: sel.value, nom, energie: +$("vx-energie").value, nettoyer: $("vx-nettoyer").checked }) })).json();
+    const e = await suivreTravail(r.job, "ElevenLabs…", $("vx-prog"), $("vx-txt"));
+    if (e.erreur) { $("vx-txt").textContent = "⚠️ " + e.erreur; $("vx-generer").disabled = false; return; }
+    memoriser(); proj.voix = e.resultat; apresModif();
+    rendreVoix(await (await fetch("/editeur/api/voix/etat")).json(), "✅ Voix prête : lancez la lecture pour l'écouter. Décochez « Utiliser la nouvelle voix » pour comparer avec l'original.");
+  };
+}
+$("b-voix").onclick = ouvrirVoix;
 $("b-style").onclick = copierStyle;
 $("b-add-mus").onclick = choisirMusique;
 $("b-exporter").onclick = exporter;
@@ -1456,7 +1553,7 @@ async function demarrer() {
   $("app").style.display = "grid";
   const r = await fetch("/editeur/api/projet?p=" + encodeURIComponent(CHEMIN));
   if (!r.ok) { $("statut").textContent = "⚠️ Projet introuvable"; return; }
-  const d = await r.json(); proj = d.projet; ident = d.identite;
+  const d = await r.json(); proj = d.projet; ident = d.identite; setTimeout(chargerVoix, 0);
   proj.sous_titres ||= []; proj.ecrans ||= []; proj.illustrations ||= []; proj.alertes ||= [];
   $("nom-projet").textContent = CHEMIN.split(/[\\/]/).pop().replace(".projet.json", "");
   try {

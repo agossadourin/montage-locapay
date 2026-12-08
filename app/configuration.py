@@ -62,7 +62,7 @@ IDENTITE_DEFAUT = {
 CONTEXTE_DEFAUT = ""          # décrit dans les Paramètres : lieu, personnes, thème des vidéos
 
 CONFIG_DEFAUT = {"identite": IDENTITE_DEFAUT, "cles": {"anthropic": "", "pexels": "", "pixabay": "", "gemini": "",
-                                                    "cloudflare_compte": "", "cloudflare_jeton": ""},
+                                                    "cloudflare_compte": "", "cloudflare_jeton": "", "elevenlabs": ""},
                  "illustrations": {"source": "banques", "contexte": CONTEXTE_DEFAUT},
                  "style_actif": STYLE_BASE}
 

@@ -24,6 +24,7 @@ import montage_auto as M
 import musique as MU
 import projet as P
 import publication as PUB
+import voix as VX
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 import chemins
@@ -280,6 +281,40 @@ def ajouter_routes(api: FastAPI, racines):
         job = lancer_travail(rendu)
         _travaux[job]["sortie"] = sortie
         return {"job": job}
+
+    # ---------- voix ElevenLabs
+    @api.get("/editeur/api/voix/etat")
+    def voix_etat():
+        cle = C.charger_config()["cles"].get("elevenlabs", "")
+        try:
+            return VX.etat(cle)
+        except Exception as e:
+            return {"cle": bool(cle), "voix": [], "erreur": str(e)}
+
+    @api.post("/editeur/api/voix/cle")
+    async def voix_cle(req: Request):
+        cle = str((await req.json()).get("cle") or "").strip()
+        cfg = C.charger_config(); cfg["cles"]["elevenlabs"] = cle; C.sauver_config(cfg)
+        return voix_etat()
+
+    @api.post("/editeur/api/voix/cloner")
+    async def voix_cloner(p: str, req: Request):
+        _projet_path(p, racines)
+        proj = (await req.json()).get("projet") or {}
+        cle = C.charger_config()["cles"].get("elevenlabs", "")
+        return {"job": lancer_travail(lambda rappel: (rappel(0.3, "Clonage de votre voix…"), VX.cloner_voix(proj, cle))[1])}
+
+    @api.post("/editeur/api/voix/generer")
+    async def voix_generer(p: str, req: Request):
+        _projet_path(p, racines)
+        d = await req.json()
+        proj = d.get("projet") or {}
+        if not _autorise(proj.get("video", ""), racines):
+            raise HTTPException(403)
+        cle = C.charger_config()["cles"].get("elevenlabs", "")
+        return {"job": lancer_travail(lambda rappel: VX.refaire_voix(
+            proj, d.get("voice_id"), cle, os.path.join(SORTIES, ".voix"), energie=float(d.get("energie", 0.5)),
+            nettoyer=bool(d.get("nettoyer", True)), nom_voix=d.get("nom", ""), rappel=rappel))}
 
     @api.post("/editeur/api/post")
     async def post(p: str, req: Request):

@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.9.0 — 2026-12-08
+- **Refaire la voix avec ElevenLabs** (bouton « Voix » de l'éditeur) : Voice Changer d'ElevenLabs — même texte, même rythme, lèvres synchronisées — avec la voix de votre choix (votre voix clonée ou une voix ElevenLabs), un réglage d'énergie de « Naturelle » à « Dynamique », et le retrait du bruit de fond. Seuls les passages gardés au montage sont envoyés (1 000 crédits par minute) ; la voix revenue est recalée au centième de seconde sur la source. Écoute dans l'aperçu, case pour revenir à la voix d'origine, export avec la nouvelle voix.
+- « Cloner ma voix » : clone instantané à partir d'environ 1 min 30 de la vidéo (formule ElevenLabs Starter).
+
 ## 1.8.0 — 2026-12-07
 - **Post TikTok prêt à coller** : à la fin de l'export, Raccord rédige la description de la publication à partir de ce qui est dit dans la vidéo montée — accroche, 1 à 3 phrases, appel à l'action, 4 à 6 hashtags (marque, sujet, lieu, #pourtoi) et crédits de licence s'il y en a. Rédigé par l'IA locale (Ollama) si elle est installée, sinon par des règles simples. Modifiable, bouton « Copier le post », bouton « Réécrire » ; aussi enregistré à côté de la vidéo (`…_tiktok.txt`).
 

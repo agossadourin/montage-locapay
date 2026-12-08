@@ -44,7 +44,8 @@ class Reglages:
     mot_cle: bool = True                  # un mot clé en GRAS CAPITALES par groupe
     casse: str = "normale"                # casse des autres mots : normale / majuscules / minuscules
     animation: str = "pop"                # apparition des mots : pop / fondu / aucune
-    style_etalonnage: str = "aucun"       # aucun (image d'origine) / naturel / chaud / contrasté / froid / désaturé
+    style_etalonnage: str = "aucun"
+    fichier_voix: str = ""                 # voix refaite (ElevenLabs), calée sur la source : remplace le son d'origine       # aucun (image d'origine) / naturel / chaud / contrasté / froid / désaturé
     ecran_fin: bool = True
     # --- illustrations (B-roll) : [{"deb", "fin" (temps source), "fichier", "type": image|video}]
     illustrations: list = field(default_factory=list)
@@ -1247,7 +1248,8 @@ def monter(video, plan, R: Reglages, sortie, musique=None, progression=True, rap
           f"apad=whole_dur={total:.3f},loudnorm=I=-14:TP=-2:LRA=11,aresample={SR},"
           f"aformat=channel_layouts=stereo,asplit=2[v][vk];"
           f"[1:a]aformat=channel_layouts=stereo,volume=0.55[s]")
-    entrees = ["-i", video, "-i", sfx]
+    voix = R.fichier_voix if R.fichier_voix and os.path.exists(R.fichier_voix) else video
+    entrees = ["-i", voix, "-i", sfx]
     if musique:
         entrees += ["-stream_loop", "-1", "-i", musique]
         dm = max(0.0, float(getattr(R, "decalage_musique", 0.0) or 0.0))
