@@ -760,11 +760,14 @@ with gr.Blocks(title=f"{chemins.NOM_APP} — Paramètres", **({} if GR6 else {"t
                         with gr.Row():
                             test_cf = gr.Button("🔌 Tester Cloudflare", size="sm")
                             info_cf = gr.Markdown()
-                        gr.Markdown("**✨ Illustrations créées par Gemini** (facultatif, payant) : au lieu de chercher des photos "
-                                    "existantes, Gemini dessine pour chaque passage une image verticale adaptée à ce qui est dit "
-                                    "et à votre contexte (Bénin, location…). Clé sur [aistudio.google.com/apikey]"
-                                    "(https://aistudio.google.com/apikey) — la génération d'images demande d'activer la "
-                                    "facturation Google (≈ 0,03 $ l'image, soit ≈ 0,20 $ pour une vidéo d'une minute).")
+                        gr.Markdown("**✨ Images et vidéos créées par Gemini** (facultatif, payant) : Gemini dessine une image "
+                                    "verticale (≈ 0,03 $) ou filme un plan vidéo de 5 s (≈ 0,35 $, boutons « Vidéo IA » et "
+                                    "« Animer cette image » de l'éditeur) adapté à ce qui est dit et à votre contexte. "
+                                    "Clé sur [aistudio.google.com/apikey](https://aistudio.google.com/apikey) : activez la "
+                                    "facturation du projet de la clé (« Set up billing »). Votre **abonnement Gemini** (Google AI "
+                                    "Pro ou Ultra) ne paie pas l'API directement, mais il donne des **crédits Google Cloud "
+                                    "chaque mois** (10 $ avec Pro, 100 $ avec Ultra) à réclamer dans AI Studio : ils paient "
+                                    "ces images et vidéos.")
                         cle_gemini = gr.Textbox(value=CLES0.get("gemini", ""), type="password", label="Clé Gemini (Google AI Studio)")
                         with gr.Row():
                             test_gemini = gr.Button("🔌 Tester la clé Gemini", size="sm")

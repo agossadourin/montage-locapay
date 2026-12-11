@@ -612,6 +612,99 @@ def test_gemini_offre_gratuite_message_clair(tmp_path, monkeypatch):
         I.generer_image("x", "cle", client=c)
 
 
+def test_video_gemini_omni_simulee(tmp_path, monkeypatch):
+    """Vidéo Gemini Omni : 9:16 720p, repli sur le modèle suivant (404), sans options refusées, vidéo inline puis cache."""
+    import base64, httpx
+    monkeypatch.setattr(I, "DOSSIER_CACHE", str(tmp_path / "cache"))
+    appels = []
+    mp4 = b"\x00\x00\x00\x20ftypisom" + b"\x00" * 100
+
+    def reponse(req):
+        corps = json.loads(req.content); appels.append(corps)
+        assert req.headers["x-goog-api-key"] == "cle-g" and str(req.url).endswith("/v1beta/interactions")
+        if corps["model"] == "omni-nouveau":
+            return httpx.Response(404, json={"error": {"message": "models/omni-nouveau is not found"}})
+        if "background" in corps:
+            return httpx.Response(400, json={"error": {"message": "Unknown name \"background\""}})
+        assert corps["response_format"] == {"type": "video", "aspect_ratio": "9:16", "resolution": "720p"}
+        assert corps["input"][0]["type"] == "text" and "Aucun dialogue" in corps["input"][0]["text"]
+        if len(corps["input"]) > 1:
+            assert corps["input"][1]["type"] == "image" and corps["input"][1]["mime_type"] == "image/jpeg"
+        return httpx.Response(200, json={"id": "v1_x", "status": "completed", "object": "interaction", "steps": [
+            {"type": "user_input", "content": [{"type": "text", "text": "…"}]},
+            {"type": "model_output", "content": [{"type": "video", "mime_type": "video/mp4",
+                                                   "data": base64.b64encode(mp4).decode()}]}]})
+    client = httpx.Client(transport=httpx.MockTransport(reponse))
+    consigne = I.prompt_video({"phrase": "vous payez votre loyer sur votre téléphone", "mot": "loyer"}, "Cotonou, Bénin")
+    assert "Cotonou" in consigne and "loyer" in consigne and "9:16" in consigne and "Aucun dialogue" in consigne
+    f = I.generer_video(consigne, "cle-g", client=client, modeles=["omni-nouveau", "omni-ancien"])
+    assert open(f, "rb").read() == mp4 and [a["model"] for a in appels] == ["omni-nouveau", "omni-ancien", "omni-ancien"]
+    assert I.generer_video(consigne, "cle-g", client=client, modeles=["omni-ancien"]) == f and len(appels) == 3   # cache
+    # animer une image : l'image part en JPEG réduit, la consigne d'image devient une consigne de vidéo
+    from PIL import Image
+    img = tmp_path / "grande.png"; Image.new("RGB", (2160, 3840), (200, 90, 40)).save(img)
+    c2 = I.consigne_video(I.prompt_illustration({"phrase": "le loyer", "mot": "loyer"}, ""), animer=True)
+    assert c2.startswith("Anime cette image") and "Plan vidéo réaliste" in c2 and "Photographie" not in c2
+    f2 = I.generer_video(c2, "cle-g", image=str(img), client=client, modeles=["omni-ancien"])
+    assert f2 != f and os.path.exists(f2)
+    b64 = appels[-1]["input"][1]["data"]
+    import io
+    assert max(Image.open(io.BytesIO(base64.b64decode(b64))).size) == 1280
+
+
+def test_route_video_ia(tmp_path, monkeypatch):
+    """Route de l'éditeur : clé exigée, image de départ limitée aux dossiers autorisés, tâche de fond avec résultat."""
+    import time as _t
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import editeur as E
+    monkeypatch.setattr(C, "FICHIER", str(tmp_path / "config.json"))
+    monkeypatch.setattr(C, "DOSSIER_STYLES", str(tmp_path / "styles"))
+    api = FastAPI(); E.ajouter_routes(api, [str(tmp_path)])
+    c = TestClient(api)
+    assert c.post("/editeur/api/generer", json={"type": "video", "phrase": "le loyer"}).status_code == 400
+    cfg = C.charger_config(); cfg["cles"]["gemini"] = "cle-g"; cfg["illustrations"]["contexte"] = "Cotonou"; C.sauver_config(cfg)
+    vus = []
+    monkeypatch.setattr(I, "generer_video", lambda consigne, cle, image=None: (vus.append((consigne, cle, image)), "/x/v.mp4")[1])
+    assert c.post("/editeur/api/generer", json={"type": "video", "image": "/etc/hosts"}).status_code == 404
+    r = c.post("/editeur/api/generer", json={"type": "video", "phrase": "vous payez le loyer", "mot": ""}).json()
+    assert "Cotonou" in r["prompt"] and "loyer" in r["prompt"]
+    for _ in range(50):
+        e = c.get("/editeur/api/etat", params={"job": r["job"]}).json()
+        if e["fini"]:
+            break
+        _t.sleep(0.1)
+    assert e["resultat"] == {"fichier": "/x/v.mp4", "type": "video", "prompt": r["prompt"]} and vus[0][1] == "cle-g"
+    assert "Aucun dialogue" in c.post("/editeur/api/consigne", json={"type": "video", "phrase": "le loyer"}).json()["prompt"]
+
+
+def test_video_gemini_livree_par_adresse_et_refus(tmp_path, monkeypatch):
+    import httpx
+    monkeypatch.setattr(I, "DOSSIER_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    essais = []
+
+    def reponse(req):
+        if req.method == "POST":
+            return httpx.Response(200, json={"status": "completed", "steps": [{"type": "model_output", "content": [
+                {"type": "video", "mime_type": "video/mp4", "uri": "files/abc"}]}]})
+        essais.append(str(req.url))
+        assert str(req.url).endswith("/v1beta/files/abc:download?alt=media") and req.headers["x-goog-api-key"] == "k"
+        return httpx.Response(404) if len(essais) < 3 else httpx.Response(200, content=b"video!")
+    f = I.generer_video("plan", "k", client=httpx.Client(transport=httpx.MockTransport(reponse)), modeles=["m"])
+    assert open(f, "rb").read() == b"video!" and len(essais) == 3
+    # crédit épuisé : message clair qui parle des crédits de l'abonnement
+    msg = "Your prepayment credits are depleted. Please go to AI Studio to manage your project and billing."
+    c = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(429, json={"error": {"message": msg}})))
+    with pytest.raises(RuntimeError, match="crédits Google Cloud mensuels"):
+        I.generer_video("autre", "k", client=c, modeles=["m"])
+    # refus de la consigne : pas de vidéo dans la réponse
+    vide = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"status": "completed", "steps": [
+        {"type": "model_output", "content": [{"type": "text", "text": "Je ne peux pas créer cette vidéo."}]}]})))
+    with pytest.raises(RuntimeError, match="reformulez"):
+        I.generer_video("encore", "k", client=vide, modeles=["m"])
+
+
 def test_generation_cloudflare_gratuite_simulee(tmp_path, monkeypatch):
     """Cloudflare Workers AI (FLUX.1 schnell) : image base64 → fichier ; quota du jour → message clair ; choix du générateur."""
     import httpx

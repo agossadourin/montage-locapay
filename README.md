@@ -90,6 +90,8 @@ Le **mode classique** (et les **⚙️ Paramètres** : identité, style, clés) 
 
 **✨ Illustrations créées par Gemini** (facultatif, payant) : clé sur [aistudio.google.com/apikey](https://aistudio.google.com/apikey) avec facturation activée (≈ 0,03 $ l'image, modèle `gemini-3.1-flash-lite-image`, réglable dans `illustrations.py` › `GEMINI_MODELE`). Dans **⚙️ Paramètres › Clés API**, choisissez « Images créées sur mesure par Gemini » et décrivez votre contexte. Dans l'éditeur : **✨ Image IA** à la tête de lecture, ou **✨ Créer l'image** dans une illustration (consigne modifiable).
 
+**🎬 Vidéos créées par Gemini** (facultatif, payant, même clé) : bouton **🎬 Vidéo IA** de l'éditeur (plan pour le passage sous la tête de lecture), ou **🎬 Créer une vidéo** / **🎞️ Animer cette image** dans une illustration. Plan vertical 9:16 de 5 s en 720p, sans son, par Gemini Omni Flash (`gemini-omni-1.2-flash`, à défaut `gemini-omni-1.1-flash` ; liste dans `illustrations.py` › `OMNI_MODELES`), ≈ 0,07 $ la seconde soit ≈ 0,35 $ le plan, 1 à 3 minutes d'attente. Un **abonnement Google AI Pro ou Ultra** (Gemini) ne paie pas l'API directement, mais donne des crédits Google Cloud mensuels (10 $ / 100 $) à réclamer dans Google AI Studio, après avoir activé la facturation du projet de la clé.
+
 **🖼 Format des illustrations** : les recherches privilégient les médias verticaux. Une image ou vidéo en paysage est affichée en entier sur un fond flou (réglage **Cadrage** de l'illustration dans l'éditeur).
 
 **🎵 Musique** : dans l'éditeur, **＋ Musique** → choisissez une ambiance, écoutez, **Utiliser** (musiques libres pour usage commercial, via Openverse). Si l'artiste doit être crédité, le texte à mettre en description est fourni et enregistré à côté de la vidéo.

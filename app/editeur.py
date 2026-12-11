@@ -378,6 +378,8 @@ def ajouter_routes(api: FastAPI, racines):
     async def generer(req: Request):
         d = await req.json()
         cfg = C.charger_config()
+        if d.get("type") == "video":
+            return generer_video(d, cfg)
         fourn = I.fournisseur_images(cfg)
         if not fourn:
             raise HTTPException(400, "Ajoutez Cloudflare (gratuit) ou une clé Gemini dans ⚙️ Paramètres › Clés API.")
@@ -389,6 +391,31 @@ def ajouter_routes(api: FastAPI, racines):
         except Exception as e:
             raise HTTPException(502, str(e))
         return {"fichier": fichier, "type": "image", "prompt": consigne}
+
+    def generer_video(d, cfg):
+        """Plan vidéo Gemini Omni Flash (1 à 3 min) : tâche de fond, avec progression estimée."""
+        cle = (cfg.get("cles") or {}).get("gemini", "")
+        if not cle:
+            raise HTTPException(400, "Les vidéos IA demandent une clé Gemini : ajoutez-la dans ⚙️ Paramètres › Clés API.")
+        image = str(d.get("image") or "")
+        if image and (not _autorise(image, racines) or not os.path.exists(image)):
+            raise HTTPException(404, "Image de départ introuvable")
+        contexte = (cfg.get("illustrations") or {}).get("contexte", "")
+        consigne = (I.consigne_video(d.get("prompt"), animer=bool(image)) if str(d.get("prompt") or "").strip() or image
+                    else I.prompt_video(d, contexte))
+
+        def travail(rappel):
+            import concurrent.futures as cf
+            rappel(0.02, "Gemini crée la vidéo (1 à 3 min)…")
+            with cf.ThreadPoolExecutor(1) as ex:
+                f = ex.submit(I.generer_video, consigne, cle, image or None)
+                debut = time.time()
+                while not f.done():
+                    ecoule = time.time() - debut
+                    rappel(min(0.95, 0.02 + ecoule / 150), f"Gemini crée la vidéo… {int(ecoule)} s")
+                    time.sleep(1)
+                return {"fichier": f.result(), "type": "video", "prompt": consigne}
+        return {"job": lancer_travail(travail), "prompt": consigne}
 
     @api.post("/editeur/api/style/analyser")
     async def analyser_style(fichier: UploadFile = File(...)):
@@ -465,7 +492,10 @@ def ajouter_routes(api: FastAPI, racines):
     async def consigne(req: Request):
         d = await req.json()
         cfg = C.charger_config()
-        return {"prompt": I.prompt_illustration(d, (cfg.get("illustrations") or {}).get("contexte", ""), I.fournisseur_images(cfg))}
+        contexte = (cfg.get("illustrations") or {}).get("contexte", "")
+        if d.get("type") == "video":
+            return {"prompt": I.prompt_video(d, contexte)}
+        return {"prompt": I.prompt_illustration(d, contexte, I.fournisseur_images(cfg))}
 
     @api.post("/editeur/api/prendre")
     async def prendre(req: Request):

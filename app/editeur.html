@@ -291,6 +291,7 @@ header .actions .sep{width:1px;height:20px;background:var(--ligne-forte);margin:
         <button id="b-add-ecran" title="Ajouter un écran de couleur"><i data-i="ecran"></i>Écran</button>
         <button id="b-add-ill" title="Ajouter une image ou une vidéo"><i data-i="image"></i>Illustration</button>
         <button id="b-gen-ill" title="Créer une image sur mesure (Cloudflare gratuit ou Gemini) pour le passage sous la tête de lecture"><i data-i="image-ia"></i>Image IA</button>
+        <button id="b-gen-vid" title="Créer un plan vidéo sur mesure avec Gemini (≈ 0,35 $, 1 à 3 min) pour le passage sous la tête de lecture"><i data-i="video-ia"></i>Vidéo IA</button>
         <button id="b-add-mus" title="Ajouter une musique de fond"><i data-i="musique"></i>Musique</button>
       </div>
       <input type="file" id="f-envoi" style="display:none">
@@ -336,6 +337,7 @@ const ICONES = {
   ecran: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 15l16-6"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 15.5l-5-5L6.5 20"/>',
   "image-ia": '<rect x="3" y="7" width="14" height="13" rx="2.5"/><path d="M17 16l-3.5-3.5L7 19.5"/><path d="M19 2.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/>',
+  "video-ia": '<rect x="2.5" y="8" width="13" height="11" rx="2.5"/><path d="M15.5 12l5-3v9l-5-3"/><path d="M8.5 1.8l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/>',
   musique: '<path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
   film: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21"/>',
   alerte: '<path d="M10.3 4.3L2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z"/><path d="M12 10v4M12 17.5v.01"/>',
@@ -566,7 +568,7 @@ $("st-zone").addEventListener("click", (e) => {
   ouvrirEdition(g);
 });
 
-let illCourante = null, generateur = null;
+let illCourante = null, generateur = null, geminiOk = false;
 function rendreScene(forcerSeek) {
   const cps = clips(), cor = corps();
   $("temps").innerHTML = tc(t).replace(".", ",") + `<small>/ ${tc(total()).replace(".", ",")}</small>`;
@@ -917,6 +919,37 @@ async function ajouterImageIA() {           // image Gemini pour le passage sous
   } catch (e) { $("statut").textContent = "⚠️ " + e; }
   finally { b.disabled = false; }
 }
+// vidéo Gemini (Omni Flash) : tâche de fond de 1 à 3 min, suivie dans une fenêtre ; renvoie {fichier, prompt} ou null
+async function creerVideoIA(corps) {
+  if (!geminiOk) { if (confirm("Les vidéos IA demandent une clé Gemini (Google AI Studio).\n\nOuvrir les Paramètres ?")) location.href = "/?parametres=1"; return null; }
+  const boite = $("modal-boite"); $("modal").style.display = "flex";
+  boite.innerHTML = `<h3>🎬 Vidéo IA</h3><progress id="g-prog" max="1" value="0"></progress><p class="aide" id="g-txt">Envoi de la demande…</p>
+    <p class="aide">Gemini filme un plan vertical d'environ 5 s (≈ 0,35 $). Vous pouvez continuer à travailler : la vidéo sera posée à sa place.</p>
+    <button id="g-masquer" class="fantome">Continuer en arrière-plan</button>`;
+  $("g-masquer").onclick = () => { $("modal").style.display = "none"; };
+  const fermer = (msg) => { $("modal").style.display = "flex"; boite.innerHTML = `<h3>⚠️ Vidéo IA impossible</h3><p class="aide">${String(msg).replace(/</g, "&lt;")}</p><button onclick="document.getElementById('modal').style.display='none'">Fermer</button>`; $("statut").textContent = "Prêt"; return null; };
+  try {
+    const rep = await fetch("/editeur/api/generer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "video", ...corps }) });
+    const d = await rep.json(); if (!rep.ok) return fermer(d.detail || "Création impossible");
+    const barre = { set value(v) { if ($("g-prog")) $("g-prog").value = v; } };
+    const texte = { set textContent(v) { if ($("g-txt")) $("g-txt").textContent = v; $("statut").textContent = "🎬 " + v; } };
+    const e = await suivreTravail(d.job, "Gemini crée la vidéo…", barre, texte);
+    if (e.erreur) return fermer(e.erreur);
+    if ($("g-prog")) $("modal").style.display = "none";
+    $("statut").textContent = "🎬 Vidéo IA prête ✓"; return e.resultat;
+  } catch (err) { return fermer(err); }
+}
+async function ajouterVideoIA() {
+  const p = versSource(Math.min(t, corps() - 0.01)); if (!p) return;
+  const autour = proj.sous_titres.filter(g => g.fin > p.s - 2.5 && g.deb < p.s + 2.5).map(g => g.mots.map(m => m.w).join(" ")).join(" ");
+  const b = $("b-gen-vid"); b.disabled = true;
+  try {
+    const r = await creerVideoIA({ phrase: autour, mot: "" }); if (!r) return;
+    memoriser();
+    const it = { id: uid(), deb: p.s, fin: Math.min(p.s + 3, proj.duree_source), fichier: r.fichier, type: "video", phrase: autour, prompt: r.prompt, generee: true };
+    proj.illustrations.push(it); sel = { type: "ill", id: it.id }; apresModif();
+  } finally { b.disabled = false; }
+}
 function ajouterEcran() {
   const p = versSource(Math.min(t, corps() - 0.01)); if (!p) return; memoriser();
   const e = { id: uid(), deb: p.s, fin: Math.min(p.s + 1.0, proj.duree_source), couleur: ident.couleurs[0] };
@@ -1047,6 +1080,8 @@ function inspecter() {
       <label>✨ Créer une image sur mesure (IA)</label>
       <textarea id="i-prompt" rows="5" placeholder="Décrivez l'image voulue…">${(it.prompt || "").replace(/</g, "&lt;")}</textarea>
       <div class="rangee"><button id="i-generer" class="primaire">✨ Créer l'image</button><span class="aide" id="i-gen-info">${generateur === "cloudflare" ? "Gratuit (Cloudflare)" : generateur === "gemini" ? "Gemini · ≈ 0,03 $ par image" : "Configurez un générateur dans les Paramètres"}</span></div>
+      <div class="rangee" style="margin-top:6px"><button id="i-gen-video">🎬 Créer une vidéo</button>${it.type === "image" ? `<button id="i-animer" title="Gemini fait bouger cette image (même cadre, mêmes couleurs)">🎞️ Animer cette image</button>` : ""}</div>
+      <p class="aide">${geminiOk ? "Vidéo Gemini d'environ 5 s · ≈ 0,35 $ · 1 à 3 min. Même consigne que ci-dessus." : "Les vidéos IA demandent une clé Gemini (⚙️ Paramètres › Clés API)."}</p>
       <label>Chercher une autre image (en anglais de préférence)</label>
       <div class="rangee"><input id="i-req" value="${(it.requete || "").replace(/"/g, "&quot;")}" style="flex:1"><button id="i-cherche">🔍</button></div>
       <div class="grille" id="i-grille"></div>`;
@@ -1084,6 +1119,16 @@ function inspecter() {
         memoriser(); it.fichier = d.fichier; it.type = "image"; it.prompt = d.prompt; it.generee = true; it.credit_licence = ""; illCourante = null; apresModif();
       } catch (e) { $("i-gen-info").textContent = "⚠️ " + e; b.disabled = false; }
     };
+    const videoIA = async (animer) => {
+      ["i-gen-video", "i-animer"].forEach(x => { if ($(x)) $(x).disabled = true; });
+      const r = await creerVideoIA(animer ? { prompt: $("i-prompt").value, image: it.fichier } : { prompt: $("i-prompt").value, phrase: it.phrase || "" });
+      ["i-gen-video", "i-animer"].forEach(x => { if ($(x)) $(x).disabled = false; });
+      if (!r) return;
+      memoriser(); it.fichier = r.fichier; it.type = "video"; it.generee = true; it.credit_licence = ""; if (!animer) it.prompt = $("i-prompt").value || r.prompt;
+      illCourante = null; apresModif();
+    };
+    $("i-gen-video").onclick = () => videoIA(false);
+    if ($("i-animer")) $("i-animer").onclick = () => videoIA(true);
     $("i-cadrage").onchange = () => { memoriser(); if ($("i-cadrage").value === "auto") delete it.cadrage; else it.cadrage = $("i-cadrage").value; apresModif(); };
     $("i-recadrer-ill").onclick = () => { if (t < it.deb || t >= it.fin) { const cc = clips().find(x => it.deb >= x.a && it.deb < x.b); if (cc) allerA(cc.o + (it.deb - cc.a) + Math.min(0.5, (it.fin - it.deb) / 2)); } basculerRecadrage(true); };
     if ($("i-recentrer-ill")) $("i-recentrer-ill").onclick = () => { memoriser(); delete it.zoom; delete it.cx; delete it.cy; apresModif(); };
@@ -1427,6 +1472,7 @@ $("b-annuler").onclick = annuler; $("b-retablir").onclick = retablir;
 $("b-add-st").onclick = ajouterSousTitre; $("b-add-ecran").onclick = ajouterEcran;
 $("b-add-ill").onclick = () => choisirFichier("ill", "image/*,video/*");
 $("b-gen-ill").onclick = ajouterImageIA;
+$("b-gen-vid").onclick = ajouterVideoIA;
 
 // ---------- Voix refaite avec ElevenLabs (Voice Changer) : même texte et même rythme, voix plus nette ou plus dynamique
 const aVoix = new Audio(); aVoix.preload = "auto";
@@ -1563,7 +1609,7 @@ async function demarrer() {
   } catch (e) { console.warn("polices", e); }
   if (ident.logo) { $("logo-fin").src = media(ident.logo); $("logo-coin").src = media(ident.logo); }
   lect.forEach(x => { x.src = media(proj.video); }); chargerMusique();
-  fetch("/editeur/api/config").then(r => r.json()).then(c => { generateur = c.generateur || null; }).catch(() => {});
+  fetch("/editeur/api/config").then(r => r.json()).then(c => { generateur = c.generateur || null; geminiOk = !!c.gemini; }).catch(() => {});
   fetch("/editeur/api/onde?f=" + encodeURIComponent(proj.video)).then(r => r.json()).then(o => { onde = o; dessinerTimeline(); }).catch(() => {});
   dimensionner();
   pxs = clamp(Math.floor(($("defile").clientWidth - 40) / Math.max(5, total())), 15, 320); $("zoom").value = pxs;

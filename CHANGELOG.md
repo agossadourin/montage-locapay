@@ -1,5 +1,13 @@
 # Historique des versions
 
+## 1.10.0 — 2026-12-11
+- **🎬 Vidéos créées par Gemini** (même clé que les images) :
+  - bouton **Vidéo IA** dans la barre de l'éditeur : un plan vertical de 5 s est filmé pour le passage sous la tête de lecture et posé comme illustration (3 s, à étirer) ;
+  - dans une illustration : **🎬 Créer une vidéo** (avec la consigne modifiable) et **🎞️ Animer cette image** (fait bouger une image générée ou importée, même cadre, mêmes couleurs) ;
+  - modèle Gemini Omni Flash (remplaçant de Veo 3.1), 720p, sans son, ≈ 0,35 $ le plan ; 1 à 3 min d'attente avec progression, possibilité de continuer à travailler pendant ce temps ;
+  - les vidéos déjà créées sont gardées en cache (pas de second paiement pour la même consigne).
+- Gemini : message clair quand le crédit est épuisé, qui rappelle les crédits Google Cloud mensuels inclus dans les abonnements Google AI Pro / Ultra ; le bouton « Tester la clé » dit si les images et les vidéos sont disponibles.
+
 ## 1.9.0 — 2026-12-08
 - **Refaire la voix avec ElevenLabs** (bouton « Voix » de l'éditeur) : Voice Changer d'ElevenLabs — même texte, même rythme, lèvres synchronisées — avec la voix de votre choix (votre voix clonée ou une voix ElevenLabs), un réglage d'énergie de « Naturelle » à « Dynamique », et le retrait du bruit de fond. Seuls les passages gardés au montage sont envoyés (1 000 crédits par minute) ; la voix revenue est recalée au centième de seconde sur la source. Écoute dans l'aperçu, case pour revenir à la voix d'origine, export avec la nouvelle voix.
 - « Cloner ma voix » : clone instantané à partir d'environ 1 min 30 de la vidéo (formule ElevenLabs Starter).

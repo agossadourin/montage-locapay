@@ -2,7 +2,8 @@
 
 - Choix des moments : Claude (si une clé est configurée) ou dictionnaire de mots « illustrables ».
 - Recherche : Pexels et/ou Pixabay (clés gratuites, usage commercial autorisé sans attribution obligatoire).
-- Génération : Cloudflare Workers AI (FLUX.1 schnell, gratuit jusqu'à ~170 images/jour) ou Gemini (payant).
+- Génération : Cloudflare Workers AI (FLUX.1 schnell, gratuit jusqu'à ~170 images/jour) ou Gemini (payant) ;
+  vidéos : Gemini Omni Flash (payant, ≈ 0,07 $ la seconde en 720p).
 """
 import base64
 import hashlib
@@ -309,6 +310,26 @@ def _image_de_reponse(donnees):
         f" ({(donnees.get('promptFeedback') or {}).get('blockReason', 'réponse vide')})"))
 
 
+def _message(r):
+    try:
+        return r.json().get("error", {}).get("message", "") or r.text[:200]
+    except ValueError:
+        return r.text[:200]
+
+
+def _erreur_gemini(code, message, quoi="images"):
+    """Message clair pour un refus de l'API Gemini (offre gratuite, clé refusée…)."""
+    if code == 429 and ("free_tier" in message or "limit: 0" in message or "billing" in message or "prepay" in message
+                        or "credits are depleted" in message):
+        return (f"Votre clé Gemini n'a pas de crédit pour créer des {quoi} (offre gratuite ou crédit épuisé). "
+                "Dans Google AI Studio, cliquez sur « Set up billing » à côté du projet de la clé et ajoutez du crédit ; "
+                "avec un abonnement Google AI Pro ou Ultra, réclamez aussi les crédits Google Cloud mensuels inclus "
+                "(bouton « Claim credits » dans AI Studio). Réessayez quelques minutes plus tard. Détail : " + message[:160])
+    if code in (401, 403):
+        return f"Clé Gemini refusée ({code}) : vérifiez-la dans ⚙️ Paramètres › Clés API. Détail : {message[:160]}"
+    return f"Gemini a refusé la demande ({code}) : {message}"
+
+
 def generer_image(prompt, cle, client=None, modele=None):
     """Génère une image verticale (9:16) avec Gemini et renvoie son chemin local (mise en cache par consigne)."""
     os.makedirs(DOSSIER_CACHE, exist_ok=True)
@@ -339,16 +360,136 @@ def generer_image(prompt, cle, client=None, modele=None):
             message = r.json().get("error", {}).get("message", "")
         except ValueError:
             message = r.text[:200]
-        erreur = f"Gemini a refusé la demande ({r.status_code}) : {message}"
-        if r.status_code == 429 and ("free_tier" in message or "limit: 0" in message or "billing" in message):
-            erreur = ("Votre clé Gemini est en offre gratuite : la création d'images n'y est pas incluse. "
-                      "Dans Google AI Studio, cliquez sur « Set up billing » à côté du projet de la clé et ajoutez "
-                      "au moins 5 $ de crédit, puis réessayez quelques minutes plus tard (si l'erreur persiste, "
-                      "créez une nouvelle clé dans ce projet). Détail : " + message[:160])
-        elif r.status_code in (401, 403):
-            erreur = f"Clé Gemini refusée ({r.status_code}) : vérifiez-la dans ⚙️ Paramètres › Clés API. Détail : {message[:160]}"
+        erreur = _erreur_gemini(r.status_code, message, "images")
         if r.status_code != 400:          # clé invalide, quota, facturation… : inutile d'essayer l'autre écriture
             break
+    raise RuntimeError(erreur)
+
+
+# ------------------------------------------------------------------ génération de vidéos (Gemini Omni Flash)
+# Veo 3.1 (aperçu) est remplacé depuis octobre 2026 par Gemini Omni Flash, appelé par l'API « Interactions ».
+OMNI_MODELES = ["gemini-omni-1.2-flash", "gemini-omni-1.1-flash"]   # le premier disponible pour la clé est utilisé
+OMNI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+FICHIERS_URL = "https://generativelanguage.googleapis.com/v1beta/"
+DUREE_VIDEO = 5                  # secondes : un plan d'illustration (B-roll)
+PRIX_VIDEO_SECONDE = 0.07        # 720p, Gemini Omni 1.2 Flash (nov. 2026)
+FIN_VIDEO = ("Vidéo verticale 9:16, {duree} secondes, un seul plan continu filmé comme une vraie vidéo de téléphone, "
+             "mouvement de caméra lent et naturel. Aucun dialogue, aucune voix, aucune musique. Aucun texte, aucune "
+             "écriture, aucun logo, aucun filigrane.")
+
+
+def prompt_video(moment, contexte, duree=DUREE_VIDEO):
+    """Consigne d'un court plan vidéo pour illustrer le passage (phrase prononcée + mot) dans le contexte de la marque."""
+    phrase = (moment.get("phrase") or "").strip()
+    mot = (moment.get("mot") or "").strip()
+    p = "Plan vidéo réaliste pour illustrer ce passage d'une vidéo TikTok"
+    p += f" : « {phrase} »." if phrase else "."
+    if mot:
+        p += f" Sujet principal : {mot}."
+    if contexte:
+        p += f" Contexte : {contexte.strip()}"
+    return p + " Lumière naturelle, couleurs chaudes, scène prise sur le vif. " + FIN_VIDEO.format(duree=duree)
+
+
+def consigne_video(prompt, duree=DUREE_VIDEO, animer=False):
+    """Complète une consigne écrite à la main (souvent celle d'une image) pour en faire une consigne de vidéo."""
+    p = (prompt or "").strip().replace("Photographie réaliste, format vertical 9:16, pour illustrer",
+                                        "Plan vidéo réaliste pour illustrer")
+    if animer:
+        p = ("Anime cette image : garde exactement le même cadre, les mêmes personnes et les mêmes couleurs, avec des "
+             "mouvements naturels et discrets." + (f" Scène : {p}" if p else ""))
+    if "aucun dialogue" not in p.lower():
+        p = (p + " " if p else "") + FIN_VIDEO.format(duree=duree)
+    return p
+
+
+def _image_pour_video(chemin):
+    """(base64, type) d'une image de départ, réduite à 1280 px au plus pour garder une requête légère."""
+    import io
+    from PIL import Image, ImageOps
+    im = ImageOps.exif_transpose(Image.open(chemin)).convert("RGB")
+    im.thumbnail((1280, 1280))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=92)
+    return base64.b64encode(buf.getvalue()).decode(), "image/jpeg"
+
+
+def _video_de_reponse(d):
+    """Partie vidéo d'une réponse « Interactions » : steps[] → model_output → content[] type video (data ou uri)."""
+    etapes = d.get("steps") or d.get("outputs") or []
+    for e in etapes:
+        if e.get("type") not in (None, "model_output"):
+            continue
+        contenu = e.get("content") or []
+        for c in ([contenu] if isinstance(contenu, dict) else contenu):
+            if isinstance(c, dict) and c.get("type") == "video" and (c.get("data") or c.get("uri")):
+                return c
+    raison = d.get("status") or "réponse sans vidéo"
+    for e in etapes:
+        for c in (e.get("content") or []) if isinstance(e.get("content"), list) else []:
+            if isinstance(c, dict) and c.get("type") == "text" and c.get("text"):
+                raison += " — " + c["text"][:200]
+                break
+    raise RuntimeError(f"Gemini n'a pas renvoyé de vidéo ({raison}). La consigne a peut-être été refusée "
+                       "(personnes reconnaissables, enfants…) : reformulez-la.")
+
+
+def _telecharger_fichier(uri, cle, c, essais=24):
+    """Télécharge une vidéo livrée par adresse (Files API) ; attend qu'elle soit prête si besoin."""
+    import time
+    url = uri if uri.startswith("http") else FICHIERS_URL + uri.lstrip("/")
+    if not uri.startswith("http") and ":download" not in url:
+        url += ":download?alt=media"
+    for _ in range(essais):
+        r = c.get(url, headers={"x-goog-api-key": cle}, timeout=300)
+        if r.status_code == 200 and r.content:
+            return r.content
+        if r.status_code not in (400, 404, 409, 425, 503):
+            break
+        time.sleep(5)
+    raise RuntimeError(f"Téléchargement de la vidéo Gemini impossible ({r.status_code}) : {_message(r)[:160]}")
+
+
+def generer_video(prompt, cle, image=None, client=None, modeles=None):
+    """Crée un plan vidéo vertical (9:16, 720p) avec Gemini Omni Flash et renvoie son chemin local.
+    `image` : image de départ facultative (« animer cette image »). Mis en cache par consigne et image."""
+    os.makedirs(DOSSIER_CACHE, exist_ok=True)
+    modeles = modeles or OMNI_MODELES
+    entree = [{"type": "text", "text": prompt}]
+    empreinte_img = ""
+    if image:
+        donnees, typ = _image_pour_video(image)
+        entree.append({"type": "image", "data": donnees, "mime_type": typ})
+        empreinte_img = hashlib.md5(donnees.encode()).hexdigest()
+    empreinte = hashlib.md5(f"{prompt}|{empreinte_img}".encode()).hexdigest()[:16]
+    chemin = os.path.join(DOSSIER_CACHE, f"omni-{empreinte}.mp4")
+    if os.path.exists(chemin):
+        return chemin
+    c = client or _client()
+    format_video = {"type": "video", "aspect_ratio": "9:16", "resolution": "720p"}
+    erreur = None
+    for modele in modeles:
+        # génération synchrone (la réponse arrive quand la vidéo est prête) ; si l'API refuse ces options, sans elles
+        for options in ({"background": False, "store": False, "stream": False}, {}):
+            r = c.post(OMNI_URL, headers={"x-goog-api-key": cle, "Content-Type": "application/json"},
+                       json={"model": modele, "input": entree, "response_format": format_video, **options}, timeout=900)
+            if r.status_code == 200:
+                partie = _video_de_reponse(r.json())
+                octets = (base64.b64decode(partie["data"]) if partie.get("data")
+                          else _telecharger_fichier(partie["uri"], cle, c))
+                with open(chemin + ".part", "wb") as f:
+                    f.write(octets)
+                os.replace(chemin + ".part", chemin)
+                return chemin
+            message = _message(r)
+            erreur = _erreur_gemini(r.status_code, message, "vidéos")
+            if not (r.status_code == 400 and options and any(k in message for k in ("background", "store", "stream",
+                                                                                     "Unknown name", "unknown field"))):
+                break
+        if r.status_code == 404 or (r.status_code == 400 and "model" in message.lower() and "not" in message.lower()):
+            erreur = f"Modèle vidéo {modele} indisponible pour cette clé : {message[:160]}"
+            continue                                   # modèle pas (encore) ouvert à cette clé : on essaie le suivant
+        break
     raise RuntimeError(erreur)
 
 
@@ -414,7 +555,10 @@ def tester_gemini(cle, client=None):
         if r.status_code == 200:
             noms = [m.get("name", "") for m in r.json().get("models", [])]
             image = any("image" in n for n in noms)
-            return True, "✅ Clé Gemini acceptée" + ("" if image else " (aucun modèle d'image listé pour ce compte)")
+            video = any("omni" in n or "veo" in n for n in noms)
+            manque = [x for x, ok in (("d'image", image), ("de vidéo", video)) if not ok]
+            return True, "✅ Clé Gemini acceptée" + (f" (aucun modèle {' ni '.join(manque)} listé pour ce compte)"
+                                                     if manque else " — images et vidéos disponibles")
         return False, f"❌ Clé refusée ({r.status_code}) : {r.json().get('error', {}).get('message', '')}"
     except Exception as e:
         return False, f"❌ Gemini injoignable : {e}"
